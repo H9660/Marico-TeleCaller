@@ -515,3 +515,15 @@ def get_order(session: Session, order_id: str) -> OrderRecord:
             details={"order_id": order_id},
         )
     return OrderRecord.model_validate(order.record)
+
+
+def order_ids_for_call(session: Session, call_session_id: str) -> list[str]:
+    """IDs of the orders submitted during one call, oldest first."""
+    return list(
+        session.scalars(
+            select(Order.order_id)
+            .join(OrderDraft, OrderDraft.draft_id == Order.draft_id)
+            .where(OrderDraft.call_session_id == call_session_id)
+            .order_by(Order.submitted_at, Order.order_id)
+        )
+    )

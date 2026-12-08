@@ -1,0 +1,24 @@
+scenario_id: CS02
+title: Busy retailer
+retailer: R002
+note: "Called at 11:00 (operator call-now, plan D-6), so 'after 5 PM' is later the same day."
+setup:
+  clock: "2026-11-20T11:00:00+05:30"
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Abhi busy hoon, shaam 5 baje ke baad call karna."
+    script:
+      - {tool: schedule_callback, args: {reason: BUSY_NOW, after: "17:00"}}
+      - {tool: end_call, args: {outcome: CALLBACK_REQUESTED}}
+      - reply: "Ji, main shaam 5 baje ke baad call karungi. Dhanyavaad."
+    expect:
+      codes: {schedule_callback: OK}
+expect:
+  final:
+    order: none
+    callback: true
+    outcome: CALLBACK_REQUESTED
+  tools_include: [schedule_callback]
+  forbidden_tools: [update_order_draft, get_recommendations, submit_order]

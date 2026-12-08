@@ -1,0 +1,29 @@
+scenario_id: CS12
+title: SKU ambiguity
+retailer: R002
+note: "'Parachute small bottle' matches three 200 ml products (P002, P004, P005)."
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji. Parachute small bottle ke 10 piece."
+    script:
+      - {tool: find_products, args: {text: "Parachute small bottle"}}
+      - reply: "200 ml mein teen hain: Coconut Oil, Advansed Jasmine aur Advansed Aloe Vera. Kaunsa chahiye?"
+    expect:
+      draft: []
+  - say: "Coconut oil wala 200 ml."
+    script:
+      - {tool: find_products, args: {text: "Parachute Coconut Oil 200 ml"}}
+      - {tool: update_order_draft, args: {sku_id: P002, quantity: 10, selling_unit: piece}}
+      - {tool: validate_order}
+      - reply: "Parachute Coconut Oil 200 ml, 10 piece. Confirm kar doon?"
+  - say: "Haan, confirm."
+    script:
+      - {tool: record_order_confirmation}
+      - {tool: submit_order}
+      - {tool: end_call, args: {outcome: ORDER_SUBMITTED}}
+      - reply: "Order ho gaya. Dhanyavaad!"
+expect:
+  final:
+    order: [{sku: P002, quantity: 10}]

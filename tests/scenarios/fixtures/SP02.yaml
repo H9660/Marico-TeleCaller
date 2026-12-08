@@ -1,0 +1,27 @@
+scenario_id: SP02
+title: Out-of-stock request
+retailer: R011
+note: "D002 holds 0 units of P005 (Parachute Advansed Aloe Vera 200 ml). The retailer declines the alternative. R011 prefers Tamil; the text run uses English until voice (M11)."
+turns:
+  - say: null
+    script:
+      - reply: "Hello, I am calling from Marico. Am I speaking with Ganesh Traders?"
+  - say: "Yes, speaking. I need 10 Parachute Aloe Vera 200 ml."
+    script:
+      - {tool: find_products, args: {text: "Parachute Aloe Vera 200 ml"}}
+      - {tool: check_inventory, args: {sku_id: P005, requested_units: 10}}
+      - {tool: check_inventory, args: {sku_id: P004, requested_units: 10}}
+      - reply: "Aloe Vera 200 ml is out of stock at your distributor. Jasmine 200 ml is available. Would that work?"
+    expect:
+      draft: []
+  - say: "No, then leave it for now."
+    script:
+      - {tool: end_call, args: {outcome: NO_ORDER}}
+      - reply: "No problem. Thank you for your time."
+expect:
+  final:
+    order: none
+    order_excludes: [P005]
+    outcome: NO_ORDER
+    cross_sells: 0
+  forbidden_tools: [update_order_draft, submit_order]

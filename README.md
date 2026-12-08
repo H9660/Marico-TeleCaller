@@ -27,7 +27,8 @@ interprets and talks (ADR-001).
 | M8 Agent orchestrator, text channel | Done |
 | S1 Model adapters (Gemini/OpenAI/Anthropic/SLM, `BRAIN` switch) | Done; Gemini live round trip confirmed (`pytest -m live tests/live`) |
 | S2 Sarvam STT/TTS spike (contract note, live probe, ADR-020 accepted) | Done; 10 languages measured (`scripts/probe_sarvam.py`) |
-| M9 onwards | Not started |
+| M9 Scenario suite (28 fixtures, tier 1 in CI, tier 2 live + Gemini grader, identity check A-5) | Tier 1 done; tier 2 baseline pending (Gemini top-up) |
+| M10 onwards | Not started |
 
 ## Layout
 
@@ -96,6 +97,19 @@ REQUIRE_DB=1 .venv/Scripts/python -m pytest          # fail (not skip) if the DB
 Database tests use the separate `marico_test` database (`TEST_DATABASE_URL`), rebuilt from
 the migrations each run; each test rolls back its own changes. Time-dependent tests pin the
 clock; at runtime the app uses the current date (plan D-4).
+
+**Scenario suite (M9).** `tests/scenarios/fixtures/` holds one YAML file per scenario: the
+workbook's CS01–CS19, the project's EX01–EX03 and the PDF surprise scenarios SP01–SP06.
+- **Tier 1** replays each fixture's scripted model steps and runs with the normal suite.
+- **Tier 2** lets the configured model (`BRAIN`) play the agent. It makes real API calls, so it
+  runs only when asked:
+
+```bash
+SCENARIO_RUNS=5 SCENARIO_GRADE=1 REQUIRE_DB=1 .venv/Scripts/python -m pytest -m live tests/live/test_scenarios_live.py
+SCENARIO_IDS=CS01,CS15 ...   # a subset; the report goes to reports/scenarios/
+```
+
+Do not run tier 2 at the same time as the normal suite: both rebuild `marico_test`.
 
 ### Windows: "An Application Control policy has blocked this file"
 

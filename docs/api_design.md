@@ -750,6 +750,13 @@ Order codes added with M5 (raised by the order service): `DRAFT_NOT_FOUND`, `LIN
 `OMS_REJECTED`, `PROVIDER_TIMEOUT` (503, retryable; resubmit with the same key). A failed submission
 returns `status: FAILED` with a `failure_code` rather than an error, so the draft state persists.
 
+Tool codes added with M9 (identity before disclosure, plan A-5; backend-owned order ID, ADR-001):
+`IDENTITY_NOT_CONFIRMED` (`get_retailer_context` or `get_recommendations` before the person has
+confirmed they are the retailer), `IDENTITY_DENIED` (history and sales tools after the person said
+it is the wrong shop or number), `NO_ORDER_SUBMITTED` (`end_call` with outcome `ORDER_SUBMITTED`
+when this call submitted nothing), `UNKNOWN_ORDER` (`end_call` naming an order this call did not
+submit). `end_call` fills in the order ID itself; the model need not pass it.
+
 ### Conversation endpoints (M8)
 
 - `POST /api/v1/conversations/{session_id}/open`: the call has connected; the agent greets.

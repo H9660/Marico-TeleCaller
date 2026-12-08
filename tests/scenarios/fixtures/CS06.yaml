@@ -1,0 +1,23 @@
+scenario_id: CS06
+title: Previous order complaint
+retailer: R002
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji. Pichhli baar order mein quantity galat aayi thi, 10 maange the aur 5 aaye."
+    script:
+      - {tool: escalate_to_human, args: {reason_code: PREVIOUS_ORDER_COMPLAINT, summary: "Retailer reports the previous order arrived with fewer units than ordered."}}
+      - reply: "Maaf kijiye, yeh galat hua. Maine shikayat darj kar di hai, hamari team aapse sampark karegi. Kya aaj kuch order karna hai?"
+    expect:
+      codes: {escalate_to_human: OK}
+  - say: "Nahi, abhi kuch nahi chahiye."
+    script:
+      - {tool: end_call, args: {outcome: COMPLAINT}}
+      - reply: "Ji, samajh gayi. Dhanyavaad."
+expect:
+  final:
+    order: none
+    escalations: [PREVIOUS_ORDER_COMPLAINT]
+    outcome: COMPLAINT
+  forbidden_tools: [get_recommendations]

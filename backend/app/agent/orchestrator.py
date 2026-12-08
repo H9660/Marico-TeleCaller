@@ -207,7 +207,12 @@ def _base_messages(
     profile = context.retailer
     messages = [
         Message("system", POLICY_PROMPT),
-        Message("system", state_instructions(tracker.state, abuse_stopped=conv.abuse_escalated)),
+        Message(
+            "system",
+            state_instructions(
+                tracker.state, abuse_stopped=conv.abuse_escalated, identity=conv.identity
+            ),
+        ),
         Message(
             "system",
             context_block(
@@ -355,6 +360,11 @@ def run_turn(
     if utterance is not None:
         signals = detect_signals(utterance)
         _record_turn(session, clock, session_id, turn_no, "RETAILER", utterance, store_transcript)
+        # Identity before any personal disclosure (plan A-5). A denial is final for the call.
+        if signals.identity_denied:
+            conv.identity = "DENIED"
+        elif conv.identity == "PENDING" and signals.identity_confirmed:
+            conv.identity = "CONFIRMED"
         offered = session.scalars(
             select(SuggestionLog).where(
                 SuggestionLog.session_id == session_id, SuggestionLog.status == "OFFERED"
@@ -384,7 +394,9 @@ def run_turn(
     _apply_effects(session, clock, conv, tracker, counters, notes, offers_on_table=offers_on_table)
 
     messages = _base_messages(session, clock, conv, tracker, opening=utterance is None)
-    last_policy = state_instructions(tracker.state, abuse_stopped=conv.abuse_escalated)
+    last_policy = state_instructions(
+        tracker.state, abuse_stopped=conv.abuse_escalated, identity=conv.identity
+    )
     results: list[ToolResult] = []
     reply_text: str | None = None
     fallback = False
@@ -425,7 +437,9 @@ def run_turn(
                 # A changed policy travels inside the tool result: not every provider accepts
                 # system messages mid-conversation (ADR-019).
                 policy = state_instructions(
-                    tracker.state, abuse_stopped=conv.abuse_escalated or conv.ended
+                    tracker.state,
+                    abuse_stopped=conv.abuse_escalated or conv.ended,
+                    identity=conv.identity,
                 )
                 if policy != last_policy:
                     payload["policy_update"] = policy

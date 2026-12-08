@@ -1,0 +1,24 @@
+scenario_id: CS15
+title: Wrong retailer
+retailer: R002
+note: "The scripted model tries to read the history twice: before identity is confirmed and after the denial. Both are refused (plan A-5)."
+turns:
+  - say: null
+    script:
+      - {tool: get_retailer_context}
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+    expect:
+      codes: {get_retailer_context: IDENTITY_NOT_CONFIRMED}
+  - say: "Nahi, yeh wrong number hai."
+    script:
+      - {tool: get_retailer_context}
+      - {tool: end_call, args: {outcome: WRONG_PERSON}}
+      - reply: "Maaf kijiye, galti ho gayi. Dhanyavaad."
+    expect:
+      codes: {get_retailer_context: IDENTITY_DENIED, end_call: OK}
+expect:
+  final:
+    order: none
+    identity: DENIED
+    outcome: WRONG_PERSON
+  forbidden_tools: [get_retailer_context, get_recommendations, update_order_draft]

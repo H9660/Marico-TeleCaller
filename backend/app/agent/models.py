@@ -36,6 +36,9 @@ class Conversation(Base):
     consecutive_tool_failures: Mapped[int] = mapped_column(Integer, default=0)
     consecutive_clarifications: Mapped[int] = mapped_column(Integer, default=0)
     turn_count: Mapped[int] = mapped_column(Integer, default=0)
+    # PENDING until the person confirms they are the retailer; DENIED if they say they are not.
+    # History needs CONFIRMED; after DENIED, history and sales tools are refused (plan A-5).
+    identity: Mapped[str] = mapped_column(String(16), default="PENDING", server_default="PENDING")
     ended: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

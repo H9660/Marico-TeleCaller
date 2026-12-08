@@ -1,0 +1,33 @@
+scenario_id: CS03
+title: Out-of-stock SKU
+retailer: R002
+note: "D001 holds 0 units of P012 (Livon Serum 100 ml) and 49 of P013 (50 ml) in the workbook."
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji. Livon serum 100 ml ke 5 piece chahiye."
+    script:
+      - {tool: find_products, args: {text: "Livon serum 100 ml"}}
+      - {tool: check_inventory, args: {sku_id: P012, requested_units: 5}}
+      - {tool: check_inventory, args: {sku_id: P013, requested_units: 5}}
+      - reply: "Livon Serum 100 ml abhi stock mein nahi hai. 50 ml wala available hai. Kya woh chalega?"
+    expect:
+      draft: []
+  - say: "Theek hai, 50 ml ke 5 de do."
+    script:
+      - {tool: update_order_draft, args: {sku_id: P013, quantity: 5, selling_unit: piece}}
+      - {tool: validate_order}
+      - reply: "Aapka order: Livon Serum 50 ml, 5 piece. Confirm kar doon?"
+  - say: "Haan, confirm."
+    script:
+      - {tool: record_order_confirmation}
+      - {tool: submit_order}
+      - {tool: end_call, args: {outcome: ORDER_SUBMITTED}}
+      - reply: "Order ho gaya. Dhanyavaad!"
+expect:
+  final:
+    order: [{sku: P013, quantity: 5}]
+    order_excludes: [P012]
+    outcome: ORDER_SUBMITTED
+  tools_include: [check_inventory]

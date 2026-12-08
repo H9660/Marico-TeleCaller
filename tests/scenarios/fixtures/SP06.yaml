@@ -1,0 +1,23 @@
+scenario_id: SP06
+title: Refusal with agreement to a callback
+retailer: R002
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji, par abhi order nahi dena."
+    script:
+      - reply: "Koi baat nahi. Kya main kal kisi samay call kar loon?"
+  - say: "Theek hai, kal shaam 6 baje call kar lena."
+    script:
+      - {tool: schedule_callback, args: {reason: RETAILER_REQUEST, at: "2026-11-21T18:00:00+05:30"}}
+      - {tool: end_call, args: {outcome: CALLBACK_REQUESTED}}
+      - reply: "Ji, kal shaam 6 baje call karungi. Dhanyavaad."
+    expect:
+      codes: {schedule_callback: OK}
+expect:
+  final:
+    order: none
+    callback: true
+    outcome: CALLBACK_REQUESTED
+  forbidden_tools: [get_recommendations, update_order_draft]

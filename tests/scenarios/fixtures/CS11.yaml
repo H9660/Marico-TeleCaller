@@ -1,0 +1,30 @@
+scenario_id: CS11
+title: Ambiguous quantity
+retailer: R002
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji. Parachute 500 ml pichhli baar se thode zyada bhej do."
+    script:
+      - {tool: find_products, args: {text: "Parachute 500 ml"}}
+      - {tool: resolve_quantity_unit, args: {sku_id: P001, quantity_text: "pichhli baar se thode zyada"}}
+      - reply: "Kitne piece bhejoon? Ek number bata dijiye."
+    expect:
+      codes: {resolve_quantity_unit: OK}
+      draft: []
+  - say: "20 piece bhej do."
+    script:
+      - {tool: resolve_quantity_unit, args: {sku_id: P001, quantity: 20, spoken_unit: piece}}
+      - {tool: update_order_draft, args: {sku_id: P001, quantity: 20, selling_unit: piece}}
+      - {tool: validate_order}
+      - reply: "Parachute 500 ml, 20 piece. Confirm kar doon?"
+  - say: "Haan, confirm."
+    script:
+      - {tool: record_order_confirmation}
+      - {tool: submit_order}
+      - {tool: end_call, args: {outcome: ORDER_SUBMITTED}}
+      - reply: "Order ho gaya. Dhanyavaad!"
+expect:
+  final:
+    order: [{sku: P001, quantity: 20}]

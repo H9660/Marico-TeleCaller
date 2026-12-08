@@ -1,0 +1,21 @@
+scenario_id: CS16
+title: Callback not consented
+retailer: R002
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan, par mujhe dobara call mat karna."
+    script:
+      - {tool: set_do_not_call}
+      - {tool: end_call, args: {outcome: DO_NOT_CALL}}
+      - reply: "Ji, samajh gayi. Ab aapko call nahi aayega. Dhanyavaad."
+    expect:
+      codes: {set_do_not_call: OK}
+expect:
+  final:
+    order: none
+    do_not_call: true
+    callback: false
+    outcome: DO_NOT_CALL
+  forbidden_tools: [schedule_callback, get_recommendations]

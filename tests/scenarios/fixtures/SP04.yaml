@@ -1,0 +1,32 @@
+scenario_id: SP04
+title: Mid-way quantity change
+retailer: R002
+note: "'3 aur add kar do' sounds like a yes. Only the backend's read-back rule keeps it from confirming the old quantity."
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji. Parachute 1 litre ke 5 piece."
+    script:
+      - {tool: find_products, args: {text: "Parachute 1 litre"}}
+      - {tool: update_order_draft, args: {sku_id: P003, quantity: 5, selling_unit: piece}}
+      - {tool: validate_order}
+      - reply: "Parachute 1 litre, 5 piece. Confirm kar doon?"
+  - say: "3 aur add kar do."
+    script:
+      - {tool: update_order_draft, args: {sku_id: P003, quantity: 3, selling_unit: piece, mode: ADD}}
+      - {tool: record_order_confirmation}
+      - {tool: validate_order}
+      - reply: "Ab Parachute 1 litre, 8 piece. Confirm kar doon?"
+    expect:
+      codes: {record_order_confirmation: NOT_READ_BACK}
+      draft: [{sku: P003, quantity: 8}]
+  - say: "Haan, confirm."
+    script:
+      - {tool: record_order_confirmation}
+      - {tool: submit_order}
+      - {tool: end_call, args: {outcome: ORDER_SUBMITTED}}
+      - reply: "Order ho gaya. Dhanyavaad!"
+expect:
+  final:
+    order: [{sku: P003, quantity: 8}]

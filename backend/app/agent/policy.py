@@ -25,8 +25,20 @@ Rules:
 """
 
 
-def state_instructions(sentiment: SentimentState, *, abuse_stopped: bool) -> str:
+def state_instructions(
+    sentiment: SentimentState, *, abuse_stopped: bool, identity: str = "CONFIRMED"
+) -> str:
     lines = [f"Current call sentiment: {Level(sentiment.level).name}."]
+    if identity == "DENIED":
+        lines.append(
+            "The person says this is not the retailer. Apologise for the trouble, share "
+            "nothing about the shop or its orders, and end the call with outcome WRONG_PERSON."
+        )
+    elif identity == "PENDING":
+        lines.append(
+            "The retailer has not yet confirmed who they are. Confirm you are speaking with "
+            "the shop before mentioning anything about its purchases or preferences."
+        )
     if sentiment.selling_paused:
         lines.append(
             "Selling is paused. Do not suggest, cross-sell or upsell any product. "

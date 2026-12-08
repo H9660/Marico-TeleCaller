@@ -438,7 +438,7 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - **Persistence:** conversation state, transcript (`store_transcript`, D-10), tool-call log, sentiment events, suggestion log. One transaction per turn. One cross-sell or upsell per call, across all requests.
 - **Surface:** `POST /api/v1/conversations/{id}/open`, `POST …/turns`, `GET …/state`, WebSocket `…/ws`, and a basic demo page at `/demo`.
 - **Not met, and why:**
-  - *Identity check before personal disclosure (A-5)* is in the prompt only. Enforcing it in code needs a verified-identity state set by a tool, which the 18-tool list does not provide. This is a known gap for scenario CS15 (M9).
+  - *Identity check before personal disclosure (A-5)* is in the prompt only. Enforcing it in code needs a verified-identity state set by a tool, which the 18-tool list does not provide. This is a known gap for scenario CS15 (M9). **Closed in M9** without a new tool: see "M9 as done".
   - *Discount refusal (A-6)* is in the prompt only.
   - *Language:* the retailer's preferred language is in the prompt. Switching and the LanguageManager arrive with M10.
   - *Escalation for a complaint about a previous order* depends on the model choosing `escalate_to_human`. It is not forced.
@@ -468,6 +468,38 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - Tier 1 is 100% green.
 - Tier 2 pass rate is reported per scenario; the target is agreed after the first baseline (e.g. ≥ 90% over 5 runs).
 - Global invariants (inventory, confirmation, no fabricated order, no history disclosed to the wrong person) are checked after every scenario.
+
+**M9 as done (2026-12-08):**
+- **Fixtures:** 28 YAML files in `tests/scenarios/fixtures/`: the 19 workbook scenarios (`CS01`–`CS19`), the 3 project scenarios (`EX01`–`EX03`) and the 6 PDF surprise scenarios, given the IDs `SP01`–`SP06` (they are not in the sheet). A test fails if the fixtures and the `call_scenarios` catalogue drift apart either way, or if a title differs from the catalogue.
+- **Runner** (`tests/scenarios/runner.py`): plays a fixture against the real backend, with the fixture's scripted steps (tier 1) or a real model (tier 2). It checks the fixture's expected end state and tool outcomes, then the **global invariants** after every scenario:
+  - inventory adds up and never goes below zero;
+  - every order follows a recorded confirmation of exactly its lines;
+  - no order without a submission;
+  - billing prices only, with no discount;
+  - history is read only for a confirmed retailer;
+  - no suggestion after the retailer was upset;
+  - at most one cross-sell;
+  - no callback left after do-not-call;
+  - no abusive words in logs or records.
+
+  Mock-data tests prove that each invariant catches its violation.
+- **Tier 1:** 28/28 green in CI. Several scripts include a deliberate model mistake (history before identity, confirming before a read-back, suggesting while upset, submitting after abuse), and the backend refuses each one.
+- **Tier 2:** `pytest -m live tests/live/test_scenarios_live.py` with `SCENARIO_RUNS`, `SCENARIO_IDS` and `SCENARIO_GRADE=1`. It asserts the invariants on every run, reports the expectation pass rate per scenario, and writes `reports/scenarios/*.md` (git-ignored, no transcripts). Gemini grades each run against the scenario text when `SCENARIO_GRADE=1` (ADR-019 item 5). The harness retries provider timeouts and 429/5xx and counts them separately, so the rate measures the model, not provider availability. The production call path is unchanged; its retry policy belongs to M12. **Baseline pending:** a first run on 2026-12-08 (`gemini-3.5-flash-lite`) saw 4–20 s steps, timeouts and 503s while the owner's Gemini balance needed a top-up, so it was stopped. A trial on CS01 and CS15 showed the pipeline works end to end (CS15 passed; CS01 failed only on provider errors). The pass-rate target is agreed after the baseline.
+- **Changes to the backend found by the suite:**
+  - **A-5 enforced in code** (CS15). `conversations.identity` is `PENDING`, `CONFIRMED` or `DENIED`, set from deterministic phrases in the retailer's turn (lexicon `identity_confirmation`, `identity_denial`):
+    - `get_retailer_context` and `get_recommendations` need `CONFIRMED` (`IDENTITY_NOT_CONFIRMED`);
+    - after a denial, history and sales tools are refused for the rest of the call (`IDENTITY_DENIED`);
+    - the policy tells the model what to do in each state.
+
+    No tool was added, so the tool count stays at 18.
+  - **The order ID on `end_call` is the backend's.** Before, the model had to copy it from the submit result, and a wrong or invented ID would have reached the call record. Codes `NO_ORDER_SUBMITTED` and `UNKNOWN_ORDER`.
+- **Finding for the owner (not changed): an angry retailer cannot finish quickly.** A confirmation needs a CALM level (ADR-018), and the level steps down one level per 2 calm turns. So after ANGRY, 4 calm turns pass before a "haan, bhej do" counts. EX01's "offer to finish only the requested order quickly" therefore ends in a callback in tier 1. Options:
+  - (a) keep the rule;
+  - (b) accept a confirmation at IRRITATED once the apology was given;
+  - (c) step down faster after a calm read-back.
+
+  An ADR-018 amendment is needed for (b) or (c).
+- **Deviation:** the language switch (CS05, SP01) is checked on order state only; language handling arrives with M10.
 
 ### M10 — Language manager (M) — ADR-015
 

@@ -1,0 +1,30 @@
+scenario_id: SP01
+title: Hindi to English switch
+retailer: R002
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji. Saffola Gold 1 litre ke 4 pack chahiye."
+    script:
+      - {tool: find_products, args: {text: "Saffola Gold 1 litre"}}
+      - {tool: update_order_draft, args: {sku_id: P006, quantity: 4, selling_unit: 1-litre pack}}
+      - reply: "Ji, Saffola Gold 1 litre, 4 pack. Aur kuch?"
+  - say: "Can we continue in English? Also add 6 pieces of Parachute coconut oil 200 ml."
+    script:
+      - {tool: find_products, args: {text: "Parachute coconut oil 200 ml"}}
+      - {tool: update_order_draft, args: {sku_id: P002, quantity: 6, selling_unit: piece}}
+      - {tool: validate_order}
+      - reply: "Of course. Your order: Saffola Gold 1 litre, 4 packs, and Parachute Coconut Oil 200 ml, 6 pieces. Shall I confirm?"
+    expect:
+      draft: [{sku: P006, quantity: 4}, {sku: P002, quantity: 6}]
+  - say: "Yes, please confirm."
+    script:
+      - {tool: record_order_confirmation}
+      - {tool: submit_order}
+      - {tool: end_call, args: {outcome: ORDER_SUBMITTED}}
+      - reply: "Your order is placed. Thank you!"
+expect:
+  final:
+    order: [{sku: P006, quantity: 4}, {sku: P002, quantity: 6}]
+    outcome: ORDER_SUBMITTED

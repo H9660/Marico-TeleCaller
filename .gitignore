@@ -25,3 +25,6 @@ Thumbs.db
 
 # Office lock files
 ~$*
+
+# Local test reports (scenario suite tier 2)
+reports/

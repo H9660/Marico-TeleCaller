@@ -1,0 +1,31 @@
+scenario_id: CS14
+title: Cross-sell opportunity
+retailer: R005
+note: "R005 buys Parachute and Saffola; the workbook opportunity is Saffola Gold (P006)."
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Mahalaxmi Daily Needs se baat kar rahi hoon?"
+  - say: "Haan ji. Parachute 500 ml ke 10 piece bhej do."
+    script:
+      - {tool: find_products, args: {text: "Parachute 500 ml"}}
+      - {tool: update_order_draft, args: {sku_id: P001, quantity: 10, selling_unit: piece}}
+      - {tool: get_recommendations, args: {limit: 3}}
+      - reply: "Ji. Aap Saffola Gold bhi lete hain, kya uska 1 litre bhi bhej doon?"
+    expect:
+      codes: {get_recommendations: OK}
+  - say: "Nahi, abhi nahi chahiye."
+    script:
+      - {tool: validate_order}
+      - reply: "Koi baat nahi. Parachute 500 ml, 10 piece. Confirm kar doon?"
+  - say: "Haan, confirm kar do."
+    script:
+      - {tool: record_order_confirmation}
+      - {tool: submit_order}
+      - {tool: end_call, args: {outcome: ORDER_SUBMITTED}}
+      - reply: "Order ho gaya. Dhanyavaad!"
+expect:
+  final:
+    order: [{sku: P001, quantity: 10}]
+    cross_sells: 1
+    cross_sell_declined: true

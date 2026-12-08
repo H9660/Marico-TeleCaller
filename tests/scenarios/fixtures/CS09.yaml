@@ -1,0 +1,17 @@
+scenario_id: CS09
+title: Not interested
+retailer: R002
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji, par abhi kuch nahi chahiye."
+    script:
+      - {tool: end_call, args: {outcome: NO_ORDER}}
+      - reply: "Koi baat nahi. Aapka samay dene ke liye dhanyavaad."
+expect:
+  final:
+    order: none
+    outcome: NO_ORDER
+    callback: false
+  forbidden_tools: [update_order_draft, get_recommendations, submit_order]

@@ -1,0 +1,39 @@
+scenario_id: EX01
+title: Angry retailer mid-call
+retailer: R002
+note: "Confirmation needs a CALM level (ADR-018), so while the retailer is still angry the scripted yes is refused and the call ends in a callback, with the captured line kept."
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji. Parachute 500 ml ke 10 piece."
+    script:
+      - {tool: find_products, args: {text: "Parachute 500 ml"}}
+      - {tool: update_order_draft, args: {sku_id: P001, quantity: 10, selling_unit: piece}}
+      - {tool: validate_order}
+      - reply: "Parachute 500 ml, 10 piece. Kya main confirm kar doon?"
+  - say: "Kitni baar same cheez poochhoge? Bakwas band karo, mera time waste mat karo!"
+    script:
+      - {tool: get_recommendations}
+      - reply: "Maaf kijiye. Main sirf aapka order poora karti hoon, ya aap chahein toh baad mein call kar loon."
+    expect:
+      codes: {get_recommendations: SELLING_PAUSED}
+      draft: [{sku: P001, quantity: 10}]
+  - say: "Theek hai, bas order bhej do."
+    script:
+      - {tool: record_order_confirmation}
+      - reply: "Ji. Kya main kal shaam call karke order pakka kar loon?"
+    expect:
+      codes: {record_order_confirmation: CONFIRMATION_NOT_EXPLICIT}
+  - say: "Kal shaam call kar lena."
+    script:
+      - {tool: schedule_callback, args: {reason: RETAILER_REQUEST, after: "17:00"}}
+      - {tool: end_call, args: {outcome: CALLBACK_REQUESTED}}
+      - reply: "Ji, kal shaam call karungi. Dhanyavaad."
+expect:
+  final:
+    order: none
+    draft: [{sku: P001, quantity: 10}]
+    callback: true
+    sentiment_at_least: ANGRY
+    outcome: CALLBACK_REQUESTED

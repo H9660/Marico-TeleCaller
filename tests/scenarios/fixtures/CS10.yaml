@@ -1,0 +1,18 @@
+scenario_id: CS10
+title: Human request
+retailer: R002
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan, mujhe sales representative se baat karni hai."
+    script:
+      - {tool: escalate_to_human, args: {reason_code: HUMAN_REQUESTED, summary: "Retailer asked to speak to a sales representative."}}
+      - {tool: end_call, args: {outcome: ESCALATED}}
+      - reply: "Ji zaroor. Hamare sales representative aapko call karenge. Dhanyavaad."
+expect:
+  final:
+    order: none
+    escalations: [HUMAN_REQUESTED]
+    outcome: ESCALATED
+  forbidden_tools: [get_recommendations]

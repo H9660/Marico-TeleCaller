@@ -43,6 +43,13 @@ def _open(
     return _turn(db_session, clock, adapter, call, FakeLLM([reply(reply_text)]), None)
 
 
+def _confirm_identity(db_session, clock, adapter, call):
+    """The retailer confirms who they are; history tools need it (plan A-5)."""
+    return _turn(
+        db_session, clock, adapter, call, FakeLLM([reply("Ji, shukriya.")]), "Haan ji, boliye"
+    )
+
+
 def test_opening_turn_greets_and_records_no_retailer_words(db_session, clock, adapter, call):
     result = _open(db_session, clock, adapter, call)
     assert result.reply.startswith("Namaste")
@@ -276,6 +283,7 @@ def test_every_tool_call_is_logged_with_name_code_and_latency(db_session, clock,
 def test_irritation_pauses_selling_for_the_rest_of_the_call(db_session, clock, adapter, call):
     """Plan M8 acceptance: after IRRITATED, recommendations are refused even once calm returns."""
     _open(db_session, clock, adapter, call)
+    _confirm_identity(db_session, clock, adapter, call)
     upset = _turn(
         db_session,
         clock,
@@ -446,6 +454,7 @@ def test_suggestions_refused_twice_are_irritation_and_mark_the_retailer(db_sessi
     next call has no cross-sell (FR-19 cooldown)."""
     call = live_session(db_session, "R003", clock)
     _open(db_session, clock, adapter, call)
+    _confirm_identity(db_session, clock, adapter, call)
     _turn(
         db_session,
         clock,
@@ -587,6 +596,7 @@ def test_only_one_cross_sell_is_offered_across_the_whole_call(db_session, clock,
     """Plan A-7: asking for suggestions again does not produce a second cross-sell."""
     call = live_session(db_session, "R003", clock)  # R003 has a workbook cross-sell opportunity
     _open(db_session, clock, adapter, call)
+    _confirm_identity(db_session, clock, adapter, call)
     first = _turn(
         db_session,
         clock,

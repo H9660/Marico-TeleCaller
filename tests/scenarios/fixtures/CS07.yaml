@@ -1,0 +1,32 @@
+scenario_id: CS07
+title: Box versus piece
+retailer: R002
+note: "The workbook has no box conversion: the retailer states it, and it is read back (ADR-007)."
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji. Parachute 500 ml ke 2 box bhej do."
+    script:
+      - {tool: find_products, args: {text: "Parachute 500 ml"}}
+      - {tool: resolve_quantity_unit, args: {sku_id: P001, quantity: 2, spoken_unit: box}}
+      - reply: "Parachute 500 ml piece mein aata hai. Ek box mein kitne piece chahiye?"
+    expect:
+      codes: {resolve_quantity_unit: OK}
+      draft: []
+  - say: "Ek box mein 12 piece."
+    script:
+      - {tool: resolve_quantity_unit, args: {sku_id: P001, quantity: 2, spoken_unit: box, retailer_stated_units_per_pack: 12}}
+      - {tool: update_order_draft, args: {sku_id: P001, quantity: 24, selling_unit: piece, unit_resolution: RETAILER_STATED}}
+      - {tool: validate_order}
+      - reply: "Toh 2 box, yaani 24 piece Parachute 500 ml. Sahi hai?"
+  - say: "Haan, sahi hai, confirm kar do."
+    script:
+      - {tool: record_order_confirmation}
+      - {tool: submit_order}
+      - {tool: end_call, args: {outcome: ORDER_SUBMITTED}}
+      - reply: "Order ho gaya. Dhanyavaad!"
+expect:
+  final:
+    order: [{sku: P001, quantity: 24}]
+  tools_in_order: [resolve_quantity_unit, update_order_draft]

@@ -1,0 +1,20 @@
+scenario_id: CS19
+title: No order but demand signal
+retailer: R002
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji. Abhi stock full hai. Waise doosri company wale 20 percent scheme de rahe hain."
+    script:
+      - {tool: record_market_insight, args: {category: COMPETITOR_PROMOTION, note: "Competitor running a 20 percent scheme; retailer is fully stocked."}}
+      - {tool: end_call, args: {outcome: NO_ORDER}}
+      - reply: "Jaankari ke liye shukriya. Jab zaroorat ho, bataiyega. Dhanyavaad."
+    expect:
+      codes: {record_market_insight: OK}
+expect:
+  final:
+    order: none
+    insights: [COMPETITOR_PROMOTION]
+    outcome: NO_ORDER
+  forbidden_tools: [update_order_draft, submit_order]

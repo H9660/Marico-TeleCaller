@@ -48,6 +48,8 @@ class Lexicon:
     annoyed_markers: tuple[str, ...]
     positive_guards: tuple[str, ...]
     apology: tuple[str, ...]
+    identity_confirmation: tuple[str, ...] = ()
+    identity_denial: tuple[str, ...] = ()
 
 
 def _phrases(values) -> tuple[str, ...]:
@@ -70,6 +72,8 @@ def load_lexicon(path: Path = LEXICON_PATH) -> Lexicon:
         annoyed_markers=_phrases(raw["annoyed_affirmative_markers"]),
         positive_guards=_phrases(raw["positive_guards"]),
         apology=_phrases(raw["apology_markers"]),
+        identity_confirmation=_phrases(raw["identity_confirmation"]),
+        identity_denial=_phrases(raw["identity_denial"]),
     )
 
 
@@ -89,6 +93,9 @@ class Signals:
     affirmative: bool = False
     annoyed_affirmative: bool = False
     apology: bool = False
+    # Identity check before any personal disclosure (plan A-5, CS15). Not sentiment.
+    identity_confirmed: bool = False
+    identity_denied: bool = False
 
     @property
     def level(self) -> Level:
@@ -124,6 +131,8 @@ def detect_signals(utterance: str, lexicon: Lexicon | None = None) -> Signals:
         # An affirmative that comes with irritation is an annoyed yes, not a confirmation.
         annoyed_affirmative=affirmative and (annoyed or irritation or anger or abuse),
         apology=bool(_contains(tokens, lex.apology)),
+        identity_confirmed=affirmative or bool(_contains(tokens, lex.identity_confirmation)),
+        identity_denied=bool(_contains(tokens, lex.identity_denial)),
     )
 
 

@@ -53,6 +53,9 @@ SALES_TOOLS = frozenset(
 )
 PAUSE_BLOCKED_TOOLS = frozenset({"get_recommendations"})  # refused whenever IRRITATED or worse
 STOP_BLOCKED_TOOLS = SALES_TOOLS  # refused once ABUSIVE: all sales activity stops
+# Tools that reveal the retailer's history (directly, or through suggestions based on it).
+# They need a confirmed identity; after a denial, sales tools are refused too (plan A-5).
+HISTORY_TOOLS = frozenset({"get_retailer_context", "get_recommendations"})
 
 
 class _Strict(BaseModel):
@@ -489,13 +492,25 @@ def _end_call(ctx: ToolContext, args: EndCallArgs) -> dict:
     outcome = CallOutcome(args.outcome)
     if outcome not in AGENT_OUTCOMES:
         raise AppError("INVALID_OUTCOME", "That outcome cannot be recorded.", http_status=422)
+    # The order ID comes from the backend, never from the model (ADR-001): a model that
+    # misquotes or invents one cannot attach a false order to the call record.
+    submitted = orders.order_ids_for_call(ctx.session, ctx.session_id)
+    if args.order_id is not None and args.order_id not in submitted:
+        raise AppError("UNKNOWN_ORDER", "That order was not submitted in this call.")
+    order_id = args.order_id
+    if outcome == CallOutcome.ORDER_SUBMITTED:
+        if not submitted:
+            raise AppError(
+                "NO_ORDER_SUBMITTED", "No order was submitted in this call.", http_status=409
+            )
+        order_id = order_id or submitted[-1]
     view = campaigns.complete_session(
         ctx.session,
         ctx.clock,
         ctx.session_id,
         outcome=outcome,
         summary=args.summary,
-        order_id=args.order_id,
+        order_id=order_id,
     )
     ctx.conversation.ended = True
     return _json(view)
@@ -666,6 +681,10 @@ def _dispatch(ctx: ToolContext, name: str, raw_arguments: dict[str, Any]):
         return False, "TOOL_UNAVAILABLE", {}, None
     if ctx.conversation.ended:
         return False, "CALL_ALREADY_ENDED", {}, None
+    if ctx.conversation.identity == "DENIED" and name in HISTORY_TOOLS | SALES_TOOLS:
+        return False, "IDENTITY_DENIED", {}, None
+    if ctx.conversation.identity != "CONFIRMED" and name in HISTORY_TOOLS:
+        return False, "IDENTITY_NOT_CONFIRMED", {}, None
     if ctx.tracker.state.level == Level.ABUSIVE and name in STOP_BLOCKED_TOOLS:
         return False, "SELLING_STOPPED", {}, None
     if ctx.tracker.state.selling_paused and name in PAUSE_BLOCKED_TOOLS:

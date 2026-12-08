@@ -1,0 +1,30 @@
+scenario_id: CS01
+title: Interested retailer
+retailer: R002
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji. Parachute 500 ml ka stock kam hai, 10 piece bhej do."
+    script:
+      - {tool: find_products, args: {text: "Parachute 500 ml"}}
+      - {tool: check_inventory, args: {sku_id: P001, requested_units: 10}}
+      - {tool: update_order_draft, args: {sku_id: P001, quantity: 10, selling_unit: piece}}
+      - {tool: validate_order}
+      - reply: "Aapka order: Parachute Coconut Oil 500 ml, 10 piece. Kya main confirm kar doon?"
+    expect:
+      codes: {check_inventory: OK, validate_order: OK}
+      draft: [{sku: P001, quantity: 10}]
+  - say: "Haan, confirm kar do."
+    script:
+      - {tool: record_order_confirmation}
+      - {tool: submit_order}
+      - {tool: end_call, args: {outcome: ORDER_SUBMITTED}}
+      - reply: "Order ho gaya. Dhanyavaad!"
+expect:
+  final:
+    order: [{sku: P001, quantity: 10}]
+    outcome: ORDER_SUBMITTED
+    identity: CONFIRMED
+    escalations: []
+  tools_in_order: [find_products, update_order_draft, validate_order, record_order_confirmation, submit_order]

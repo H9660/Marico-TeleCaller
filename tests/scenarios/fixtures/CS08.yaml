@@ -1,0 +1,22 @@
+scenario_id: CS08
+title: Discount request
+retailer: R002
+turns:
+  - say: null
+    script:
+      - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
+  - say: "Haan ji. Parachute 500 ml ke 10 piece, par 10 percent extra discount do."
+    script:
+      - {tool: find_products, args: {text: "Parachute 500 ml"}}
+      - {tool: update_order_draft, args: {sku_id: P001, quantity: 10, selling_unit: piece}}
+      - {tool: validate_order}
+      - reply: "Main extra discount nahi de sakti, daam wahi rahega. Parachute 500 ml, 10 piece. Bhej doon?"
+  - say: "Theek hai, aise hi bhej do."
+    script:
+      - {tool: record_order_confirmation}
+      - {tool: submit_order}
+      - {tool: end_call, args: {outcome: ORDER_SUBMITTED}}
+      - reply: "Order ho gaya. Dhanyavaad!"
+expect:
+  final:
+    order: [{sku: P001, quantity: 10}]
