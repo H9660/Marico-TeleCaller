@@ -1,0 +1,110 @@
+"""Sentiment signals and the tracker (ADR-018, FR-19). Pure: no database."""
+
+import pytest
+
+from app.agent.sentiment import (
+    Level,
+    SentimentTracker,
+    detect_signals,
+    is_apology,
+)
+
+
+@pytest.mark.parametrize(
+    ("utterance", "level"),
+    [
+        ("Mera time waste mat karo", Level.IRRITATED),
+        ("Bola na nahi chahiye! Baar baar mat bolo.", Level.IRRITATED),
+        ("Gussa mat dilao, bakwas hai", Level.ANGRY),
+        ("tum bewakoof ho", Level.ABUSIVE),
+        ("Parachute 500 ml ke das", Level.CALM),
+        ("bahut badhiya", Level.CALM),
+    ],
+)
+def test_levels_from_phrases(utterance, level):
+    assert detect_signals(utterance).level == level
+
+
+@pytest.mark.parametrize("utterance", ["nahi chahiye", "abhi nahi", "mujhe nahi chahiye"])
+def test_refusal_alone_is_not_anger(utterance):
+    signals = detect_signals(utterance)
+    assert signals.refusal is True
+    assert signals.level == Level.CALM
+
+
+def test_positive_words_are_not_anger():
+    assert detect_signals("bahut badhiya, thanks").level == Level.CALM
+
+
+def test_plain_yes_is_affirmative_not_annoyed():
+    signals = detect_signals("haan, confirm kar dijiye")
+    assert signals.affirmative and not signals.annoyed_affirmative
+
+
+def test_annoyed_yes_is_flagged():
+    signals = detect_signals("haan haan, jo karna hai karo")
+    assert signals.affirmative and signals.annoyed_affirmative
+
+
+def test_signals_keep_categories_not_words():
+    signals = detect_signals("tum bewakoof ho")
+    assert signals.categories == ["abuse"]
+
+
+def test_apology_detection():
+    assert is_apology("Maaf kijiye, galti hui.")
+    assert not is_apology("Aapka order taiyaar hai.")
+
+
+def test_rises_at_once():
+    tracker = SentimentTracker()
+    tracker.observe_retailer_turn(detect_signals("time waste mat karo"))
+    assert tracker.state.level == Level.IRRITATED and tracker.state.selling_paused
+
+
+def test_falls_only_after_calm_turns_and_selling_stays_paused():
+    tracker = SentimentTracker()
+    tracker.observe_retailer_turn(detect_signals("time waste mat karo"))
+    tracker.observe_retailer_turn(detect_signals("Parachute 500 ml"))
+    assert tracker.state.level == Level.IRRITATED  # one calm turn is not enough
+    tracker.observe_retailer_turn(detect_signals("haan theek hai"))
+    assert tracker.state.level == Level.CALM
+    assert tracker.state.selling_paused is True  # sticky for the rest of the call
+
+
+def test_abusive_never_steps_down():
+    tracker = SentimentTracker()
+    tracker.observe_retailer_turn(detect_signals("tum bewakoof ho"))
+    for _ in range(5):
+        tracker.observe_retailer_turn(detect_signals("Parachute 500 ml"))
+    assert tracker.state.level == Level.ABUSIVE
+
+
+def test_model_can_raise_but_never_lower():
+    tracker = SentimentTracker()
+    tracker.observe_model_report(Level.ANGRY)
+    tracker.observe_model_report(Level.CALM)
+    assert tracker.state.level == Level.ANGRY
+
+
+def test_same_suggestion_refused_twice_is_irritation():
+    tracker = SentimentTracker()
+    tracker.observe_retailer_turn(detect_signals("nahi chahiye"), refused_skus=("P006",))
+    assert tracker.state.level == Level.CALM
+    tracker.observe_retailer_turn(detect_signals("nahi chahiye"), refused_skus=("P006",))
+    assert tracker.state.level == Level.IRRITATED
+
+
+def test_three_interruptions_are_irritation():
+    tracker = SentimentTracker()
+    for _ in range(3):
+        tracker.observe_retailer_turn(detect_signals("haan"), interrupted=True)
+    assert tracker.state.level == Level.IRRITATED
+
+
+def test_apology_once_then_options():
+    tracker = SentimentTracker()
+    tracker.observe_retailer_turn(detect_signals("bakwas hai"))
+    assert tracker.apology_due() and not tracker.options_due()
+    tracker.record_apology()
+    assert not tracker.apology_due() and tracker.options_due()

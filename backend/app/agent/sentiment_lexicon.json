@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "note": "Phrases are matched as whole words, lower-case, punctuation removed. Start small and extend per language as data (ADR-018). Multi-word phrases are preferred over single words. A phrase in one category never implies another: 'nahi chahiye' alone is a refusal, not anger. Abuse entries are a starting list to be reviewed with the owner.",
+  "irritation": [
+    "mat bolo", "mat karo", "baar baar", "kitni baar", "time waste", "time barbaad",
+    "pareshan kar", "tang aa gaya", "tang aa gayi", "bas karo", "dimag mat khao",
+    "ek hi baat", "phir se wahi", "bahut ho gaya"
+  ],
+  "anger": [
+    "gussa", "gusse", "naraz", "bakwas", "nonsense", "shut up", "chup raho", "chup karo",
+    "bahut gussa", "mujhe gussa", "kya bakwas", "bahut galat"
+  ],
+  "abuse": [
+    "bewakoof", "bevakoof", "idiot", "stupid", "ullu", "nalayak", "harami", "kamina"
+  ],
+  "refusal": [
+    "nahi chahiye", "nahin chahiye", "nahi lena", "nahin lena", "zaroorat nahi",
+    "zaroorat nahin", "mat bhejo", "mat bhejna", "nahi bhai", "nahi bhaiya", "no thanks",
+    "mujhe nahi chahiye", "abhi nahi"
+  ],
+  "affirmative": [
+    "haan", "han", "ha", "ji haan", "ji han", "yes", "yeah", "theek hai", "thik hai",
+    "kar do", "kar dijiye", "kar dijiye", "kar dena", "bhej do", "bhej dijiye", "confirm",
+    "confirm kar", "ok", "okay", "sahi hai", "bilkul"
+  ],
+  "annoyed_affirmative_markers": [
+    "jo karna hai karo", "jo karna hai kar", "haan haan", "han han", "chalo jo bhi",
+    "theek hai theek hai", "bas kar do", "jaldi karo"
+  ],
+  "positive_guards": [
+    "bahut badhiya", "badhiya hai", "accha hai", "achha hai", "bahut accha", "thanks",
+    "dhanyavaad", "shukriya"
+  ],
+  "apology_markers": ["maaf", "maafi", "sorry", "kshama", "maaf kijiye", "maaf kijiyega"]
+}

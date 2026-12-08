@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Marico telecalling demo (text channel)</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; display: grid; grid-template-columns: 2fr 1fr; height: 100vh; }
+  main, aside { padding: 16px; overflow: auto; }
+  aside { background: #f4f4f4; border-left: 1px solid #ddd; }
+  #log { border: 1px solid #ccc; height: 65vh; overflow: auto; padding: 8px; background: #fff; }
+  .retailer { color: #0a5; } .agent { color: #135; }
+  pre { white-space: pre-wrap; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h2>Text channel</h2>
+  <p>
+    Call session ID: <input id="session" size="32" placeholder="SESSION_...">
+    <button id="open">Connect and greet</button>
+  </p>
+  <div id="log"></div>
+  <p>
+    <input id="utterance" size="60" placeholder="Type what the retailer says">
+    <button id="send">Send</button>
+  </p>
+</main>
+<aside>
+  <h3>Live state</h3>
+  <pre id="state">(connect a call)</pre>
+</aside>
+<script>
+const log = document.getElementById("log");
+const stateBox = document.getElementById("state");
+const sessionInput = document.getElementById("session");
+const base = "/api/v1/conversations/";
+
+function line(who, text, cls) {
+  const p = document.createElement("p");
+  p.className = cls;
+  p.textContent = who + ": " + text;
+  log.appendChild(p);
+  log.scrollTop = log.scrollHeight;
+}
+
+async function refresh() {
+  const id = sessionInput.value.trim();
+  if (!id) return;
+  const res = await fetch(base + id + "/state");
+  stateBox.textContent = JSON.stringify(await res.json(), null, 2);
+}
+
+async function post(path, body) {
+  const id = sessionInput.value.trim();
+  const res = await fetch(base + id + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return res.json();
+}
+
+document.getElementById("open").onclick = async () => {
+  const data = await post("/open");
+  line("Agent", data.reply || JSON.stringify(data.error), "agent");
+  refresh();
+};
+
+document.getElementById("send").onclick = async () => {
+  const input = document.getElementById("utterance");
+  const text = input.value.trim();
+  if (!text) return;
+  line("Retailer", text, "retailer");
+  input.value = "";
+  const data = await post("/turns", { utterance: text });
+  line("Agent", data.reply || JSON.stringify(data.error), "agent");
+  refresh();
+};
+</script>
+</body>
+</html>

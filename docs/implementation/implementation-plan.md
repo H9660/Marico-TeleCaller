@@ -416,6 +416,23 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - Text chat endpoint (WebSocket) and a minimal demo page: pick an eligible retailer → "call" → chat; side panels show the live order draft, tool-call log and final order JSON.
 - Timeouts on LLM/tool calls → controlled fallback utterance (NFR-44).
 
+**As built (M8):**
+- **Model boundary:** `agent/llm.py` defines the interface only. `FakeLLM` (scripted steps, delays, errors) is used in every test. `NullLLM` is the running default, so turns get the controlled fallback. **No Gemini adapter exists yet**: the contract note (`docs/integrations/gemini.md`, spike S1) must be written from Google's official docs first (CLAUDE.md). The "real LLM end-to-end" acceptance is therefore **not met** and is blocked on S1.
+- **Tools:** exactly 18 (api_design §13), each a bounded call to a module service. Argument models forbid unknown fields, so a model-supplied `retailer_id` is rejected (`INVALID_ARGUMENTS`). The schemas the model sees contain no retailer or distributor field, and a test checks this for all 18. Each call runs in a savepoint and is logged once with name, validated arguments, result code and latency.
+- **Sentiment:** `sentiment_lexicon.json` (data, not code), deterministic signals (irritation, anger, abuse, refusal, affirmative, annoyed yes, apology) and a tracker. It rises at once, falls after 2 calm turns, never lowers on the model's say-so, and an interrupted turn is not calm. Selling pause is sticky for the call. Two refusals of the same suggestion raise irritation. Three interruptions raise irritation. Sentiment events store categories, never words.
+- **Effects enforced in code:** `IRRITATED` or worse refuses `get_recommendations` (`SELLING_PAUSED`), and suggestions on the table become declined. `ABUSIVE` creates an `ABUSIVE_LANGUAGE` escalation once, and refuses all sales tools (`SELLING_STOPPED`). An annoyed yes is not a confirmation, and a confirmation needs a read-back for the same version, from a calm retailer, in the same turn.
+- **Guardrails:** a reply claiming an order is placed is replaced unless `submit_order` returned SUBMITTED this turn. A reply mentioning sentiment is replaced. An empty reply is replaced.
+- **Escalations raised by policy:** repeated tool failures (3) and repeated quantity clarifications (3) each create one escalation.
+- **Persistence:** conversation state, transcript (`store_transcript`, D-10), tool-call log, sentiment events, suggestion log. One transaction per turn. One cross-sell or upsell per call, across all requests.
+- **Surface:** `POST /api/v1/conversations/{id}/open`, `POST …/turns`, `GET …/state`, WebSocket `…/ws`, and a basic demo page at `/demo`.
+- **Not met, and why:**
+  - *Identity check before personal disclosure (A-5)* is in the prompt only. Enforcing it in code needs a verified-identity state set by a tool, which the 18-tool list does not provide. This is a known gap for scenario CS15 (M9).
+  - *Discount refusal (A-6)* is in the prompt only.
+  - *Language:* the retailer's preferred language is in the prompt. Switching and the LanguageManager arrive with M10.
+  - *Escalation for a complaint about a previous order* depends on the model choosing `escalate_to_human`. It is not forced.
+  - *The lexicon* covers a starting set in Hindi, Hinglish and English. It needs review, especially the abuse list, with the owner.
+- Tests: 63 for the agent, including the API and WebSocket on committed data.
+
 **Acceptance:**
 - An end-to-end order with a real LLM over text in Hindi and English produces a canonical order record matching the confirmed read-back.
 - With `FakeLLM`, a scripted attempt to call `submit_order` before confirmation is rejected by the backend.

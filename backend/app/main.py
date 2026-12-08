@@ -4,16 +4,23 @@ Dependencies that tests need to replace (settings, clock, database engine) are p
 and stored on `app.state`, rather than read from module globals.
 """
 
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from sqlalchemy import Engine
 
-from app.api import health
+from app.agent.llm import LLM, NullLLM
+from app.api import conversations, health
 from app.core.clock import Clock, SystemClock
 from app.core.config import Settings, get_settings
 from app.core.db import make_engine, make_session_factory
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import CorrelationIdMiddleware
+from app.orders.adapters import DistributorOrderAdapter, MockOrderAdapter
+
+STATIC_DIR = Path(__file__).with_name("static")
 
 API_PREFIX = "/api/v1"
 
@@ -23,6 +30,10 @@ def create_app(
     *,
     clock: Clock | None = None,
     engine: Engine | None = None,
+    llm: LLM | None = None,
+    order_adapter: DistributorOrderAdapter | None = None,
+    turn_timeout_seconds: float = 8.0,
+    store_transcript: bool = True,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -32,9 +43,21 @@ def create_app(
     app.state.clock = clock or SystemClock(settings.business_timezone)
     app.state.engine = engine or make_engine(settings.database_url)
     app.state.session_factory = make_session_factory(app.state.engine)
+    # No model is configured by default: turns then get the controlled fallback. The Gemini
+    # adapter waits for its contract note (plan M0/S1).
+    app.state.llm = llm or NullLLM()
+    app.state.order_adapter = order_adapter or MockOrderAdapter()
+    app.state.turn_timeout_seconds = turn_timeout_seconds
+    app.state.store_transcript = store_transcript
 
     app.add_middleware(CorrelationIdMiddleware)
     register_error_handlers(app)
 
     app.include_router(health.router)
+    app.include_router(conversations.router, prefix=API_PREFIX)
+
+    @app.get("/demo", include_in_schema=False)
+    def demo_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "demo.html")
+
     return app

@@ -152,6 +152,11 @@ def committed(db_engine):
     yield factory
     with db_engine.begin() as conn:
         for table in (
+            "tool_call_logs",
+            "sentiment_events",
+            "suggestion_logs",
+            "conversation_turns",
+            "conversations",
             "callbacks",
             "escalations",
             "market_insights",

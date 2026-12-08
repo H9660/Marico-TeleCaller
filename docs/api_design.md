@@ -750,6 +750,17 @@ Order codes added with M5 (raised by the order service): `DRAFT_NOT_FOUND`, `LIN
 `OMS_REJECTED`, `PROVIDER_TIMEOUT` (503, retryable; resubmit with the same key). A failed submission
 returns `status: FAILED` with a `failure_code` rather than an error, so the draft state persists.
 
+### Conversation endpoints (M8)
+
+- `POST /api/v1/conversations/{session_id}/open`: the call has connected; the agent greets.
+- `POST /api/v1/conversations/{session_id}/turns` with `{"utterance": "..."}`: one turn. Returns
+  the reply, the order draft, any submitted order, the sentiment level and the tool calls made.
+- `GET /api/v1/conversations/{session_id}/state`: live order, sentiment and recent tool calls.
+- `WebSocket /api/v1/conversations/{session_id}/ws`: send `{"utterance": "..."}`, receive the
+  turn result. A business error is sent as `{"error": {"code": ...}}` and the socket stays open.
+
+The retailer is always the call session's retailer. Nothing in a request identifies them.
+
 ## 13. LLM tool contract guidance
 
 Expose a small, bounded tool set to the agent, backed by the APIs above:

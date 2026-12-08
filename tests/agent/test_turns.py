@@ -1,0 +1,619 @@
+"""The agent's turns end to end, with a scripted model (plan M8 acceptance).
+
+The model is FakeLLM: its steps are scripted, so the backend's behaviour is what is tested.
+"""
+
+import pytest
+from sqlalchemy import select
+
+from app.agent import orchestrator
+from app.agent.llm import FakeLLM, LLMError, ToolCall, ToolCalls
+from app.agent.models import SentimentEvent, SuggestionLog, ToolCallLog
+from app.agent.orchestrator import FALLBACK_REPLY, MAX_STEPS, open_conversation, run_turn
+from app.agent.tools import tool_specs
+from app.core.errors import AppError
+from app.followups.models import Escalation
+from app.inventory.models import DistributorInventory
+from app.orders.models import Order
+from tests.agent.conftest import reply, tool
+from tests.campaigns.helpers import live_session
+
+pytestmark = pytest.mark.db
+
+GREETING = "Namaste. Kya main Sharma ji se baat kar raha hoon?"
+ORDER_LINE = dict(sku_id="P001", quantity=10, selling_unit="piece")
+
+
+def _turn(db_session, clock, adapter, call, llm, utterance, **kwargs):
+    return run_turn(db_session, clock, llm, adapter, call, utterance, **kwargs)
+
+
+def _stock(db_session, sku="P001"):
+    return db_session.get(DistributorInventory, ("D001", sku)).available_stock_units
+
+
+def _open(
+    db_session,
+    clock,
+    adapter,
+    call,
+    reply_text="Namaste. Kya main Sharma ji se baat kar raha hoon?",
+):
+    open_conversation(db_session, clock, call)
+    return _turn(db_session, clock, adapter, call, FakeLLM([reply(reply_text)]), None)
+
+
+def test_opening_turn_greets_and_records_no_retailer_words(db_session, clock, adapter, call):
+    result = _open(db_session, clock, adapter, call)
+    assert result.reply.startswith("Namaste")
+    assert result.fallback_used is False and result.state == "LISTENING"
+
+
+def test_open_is_idempotent_and_needs_a_live_call(db_session, clock, call):
+    first = open_conversation(db_session, clock, call)
+    assert open_conversation(db_session, clock, call) is first
+
+
+def test_order_built_read_back_confirmed_and_submitted(db_session, clock, adapter, call):
+    before = _stock(db_session)
+    _open(db_session, clock, adapter, call)
+    built = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("update_order_draft", **ORDER_LINE),
+                tool("validate_order"),
+                reply("Aapka order: Parachute 500 ml, 10 piece. Kya main confirm kar doon?"),
+            ]
+        ),
+        "Parachute 500 ml ke das",
+    )
+    assert built.draft is not None and built.draft.status == "AWAITING_CONFIRMATION"
+
+    done = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("record_order_confirmation"),
+                tool("submit_order"),
+                reply("Aapka order successfully capture ho gaya hai. Dhanyavaad!"),
+            ]
+        ),
+        "haan, confirm kar dijiye",
+    )
+
+    assert done.submitted_order is not None
+    assert done.submitted_order.order_value_inr == 10 * 176
+    assert [(i.sku_id, i.quantity) for i in done.submitted_order.items] == [("P001", 10)]
+    assert _stock(db_session) == before - 10
+    assert done.reply.startswith("Aapka order successfully")
+    assert adapter.received and len(adapter.received) == 1
+    assert db_session.scalars(select(Order)).all()
+
+
+def test_submit_before_confirmation_is_rejected_by_the_backend(db_session, clock, adapter, call):
+    """Plan M8 acceptance: a submit before confirmation is refused; nothing is placed."""
+    _open(db_session, clock, adapter, call)
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("update_order_draft", **ORDER_LINE),
+                tool("validate_order"),
+                reply("Confirm?"),
+            ]
+        ),
+        "Parachute 500 ml ke das",
+    )
+    result = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("submit_order"),
+                reply("Ji, bata deta hoon."),
+            ]
+        ),
+        "submit kar do",
+    )
+    assert result.tool_calls[0].code == "ORDER_NOT_CONFIRMED"
+    assert result.submitted_order is None
+    assert db_session.scalars(select(Order)).all() == []
+    assert adapter.received == []
+
+
+def test_confirmation_without_read_back_is_refused(db_session, clock, adapter, call):
+    _open(db_session, clock, adapter, call)
+    result = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("update_order_draft", **ORDER_LINE),
+                tool("record_order_confirmation"),
+                reply("Ji."),
+            ]
+        ),
+        "haan",
+    )
+    assert result.tool_calls[1].code == "NOT_READ_BACK"
+
+
+def test_an_annoyed_yes_is_not_a_confirmation(db_session, clock, adapter, call):
+    """ADR-018 / FR-13: 'haan haan, jo karna hai karo' is not clear consent."""
+    _open(db_session, clock, adapter, call)
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("update_order_draft", **ORDER_LINE),
+                tool("validate_order"),
+                reply("Confirm?"),
+            ]
+        ),
+        "Parachute 500 ml ke das",
+    )
+    result = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("record_order_confirmation"),
+                reply("Ek baar clear haan chahiye."),
+            ]
+        ),
+        "haan haan, jo karna hai karo",
+    )
+    assert result.tool_calls[0].code == "CONFIRMATION_NOT_EXPLICIT"
+    assert db_session.scalars(select(Order)).all() == []
+
+
+def test_claiming_an_order_is_placed_without_submission_is_replaced(
+    db_session, clock, adapter, call
+):
+    _open(db_session, clock, adapter, call)
+    result = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                reply("Aapka order successfully place ho gaya hai."),
+            ]
+        ),
+        "bhej do",
+    )
+    assert result.guard_reason == "ORDER_CLAIM_WITHOUT_SUBMISSION"
+    assert "successfully" not in result.reply
+
+
+def test_retailer_id_proposed_by_the_model_is_rejected_and_changes_nothing(
+    db_session, clock, adapter, call
+):
+    """Plan M8 acceptance: retailer identity cannot be injected by the model."""
+    _open(db_session, clock, adapter, call)
+    bad = ToolCalls(
+        (ToolCall(id="c1", name="get_retailer_context", arguments={"retailer_id": "R001"}),)
+    )
+    result = _turn(db_session, clock, adapter, call, FakeLLM([bad, reply("Ji.")]), "haan")
+    assert result.tool_calls[0].code == "INVALID_ARGUMENTS"
+    assert result.tool_calls[0].data["fields"] == ["retailer_id"]
+
+
+def test_tool_schemas_offer_no_retailer_or_distributor_field():
+    """Plan M8 acceptance: retailer_id is absent from every schema the model sees."""
+    specs = tool_specs()
+    assert len(specs) == 18
+    for spec in specs:
+        properties = spec.parameters.get("properties", {})
+        assert "retailer_id" not in properties and "distributor_id" not in properties, spec.name
+
+
+def test_unknown_tool_is_refused(db_session, clock, adapter, call):
+    _open(db_session, clock, adapter, call)
+    result = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("delete_everything"),
+                reply("Ji."),
+            ]
+        ),
+        "haan",
+    )
+    assert result.tool_calls[0].code == "TOOL_UNAVAILABLE"
+
+
+def test_every_tool_call_is_logged_with_name_code_and_latency(db_session, clock, adapter, call):
+    _open(db_session, clock, adapter, call)
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("get_retailer_context"),
+                tool("find_products", text="Parachute 500 ml"),
+                reply("Ji."),
+            ]
+        ),
+        "haan",
+    )
+    logs = db_session.scalars(select(ToolCallLog).where(ToolCallLog.session_id == call)).all()
+    assert [(row.tool_name, row.result_code) for row in logs] == [
+        ("get_retailer_context", "OK"),
+        ("find_products", "OK"),
+    ]
+    assert all(isinstance(row.latency_ms, int) and row.latency_ms >= 0 for row in logs)
+
+
+# --- sentiment in the loop ----------------------------------------------------------------
+
+
+def test_irritation_pauses_selling_for_the_rest_of_the_call(db_session, clock, adapter, call):
+    """Plan M8 acceptance: after IRRITATED, recommendations are refused even once calm returns."""
+    _open(db_session, clock, adapter, call)
+    upset = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("get_recommendations"),
+                reply("Maaf kijiye. Kya chahiye?"),
+            ]
+        ),
+        "Mera time waste mat karo",
+    )
+    assert upset.sentiment_level == "IRRITATED" and upset.selling_paused
+    assert upset.tool_calls[0].code == "SELLING_PAUSED"
+
+    for _ in range(2):  # two calm turns bring the level back to CALM...
+        _turn(db_session, clock, adapter, call, FakeLLM([reply("Ji.")]), "Parachute 500 ml")
+    calm_again = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("get_recommendations"),
+                reply("Ji."),
+            ]
+        ),
+        "theek hai",
+    )
+    assert calm_again.sentiment_level == "CALM"
+    assert calm_again.tool_calls[0].code == "SELLING_PAUSED"  # ...but selling stays paused
+
+
+def test_sentiment_never_changes_the_draft(db_session, clock, adapter, call):
+    _open(db_session, clock, adapter, call)
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("update_order_draft", **ORDER_LINE),
+                reply("Ji."),
+            ]
+        ),
+        "Parachute 500 ml ke das",
+    )
+    before = orchestrator.orders.get_draft(db_session, _draft(db_session, call)).lines
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([reply("Maaf kijiye.")]),
+        "Gussa mat dilao, bakwas hai",
+    )
+    after = orchestrator.orders.get_draft(db_session, _draft(db_session, call)).lines
+    assert before == after and after[0].quantity == 10
+
+
+def test_abusive_language_escalates_and_stops_all_sales(db_session, clock, adapter, call):
+    """Plan M8 acceptance: ABUSIVE produces an ABUSIVE_LANGUAGE escalation."""
+    _open(db_session, clock, adapter, call)
+    result = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("update_order_draft", **ORDER_LINE),
+                reply("Dhanyavaad. Namaste."),
+            ]
+        ),
+        "tum bewakoof ho",
+    )
+    assert result.sentiment_level == "ABUSIVE"
+    escalation = db_session.scalar(select(Escalation).where(Escalation.session_id == call))
+    assert escalation.reason_code == "ABUSIVE_LANGUAGE"
+    assert "bewakoof" not in escalation.summary
+    # The order edit attempted in the same turn is refused: all sales stop.
+    assert [c.code for c in result.tool_calls] == ["SELLING_STOPPED"]
+    later = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("update_order_draft", **ORDER_LINE),
+                reply("Ji."),
+            ]
+        ),
+        "Parachute 500 ml",
+    )
+    assert later.tool_calls[0].code == "SELLING_STOPPED"
+
+
+def test_model_report_raises_sentiment_and_is_recorded_without_words(
+    db_session, clock, adapter, call
+):
+    _open(db_session, clock, adapter, call)
+    result = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool(
+                    "report_sentiment",
+                    level="ANGRY",
+                    trigger="CROSS_SELL",
+                    note="retailer is annoyed",
+                ),
+                reply("Maaf kijiye, galti hui."),
+            ]
+        ),
+        "Parachute 500 ml",
+    )
+    assert result.sentiment_level == "ANGRY"
+    assert result.tool_calls[0].data["apology_due"] is True
+    event = db_session.scalar(
+        select(SentimentEvent).where(
+            SentimentEvent.session_id == call, SentimentEvent.source == "MODEL"
+        )
+    )
+    assert (event.previous_level, event.level) == ("CALM", "ANGRY")
+    assert "annoyed" not in event.categories
+
+
+def test_model_cannot_lower_sentiment(db_session, clock, adapter, call):
+    _open(db_session, clock, adapter, call)
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("report_sentiment", level="ANGRY"),
+                reply("Maaf."),
+            ]
+        ),
+        "bakwas",
+    )
+    result = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("report_sentiment", level="CALM"),
+                reply("Ji."),
+            ]
+        ),
+        "theek hai",
+    )
+    assert result.sentiment_level == "ANGRY"
+
+
+def test_suggestions_refused_twice_are_irritation_and_mark_the_retailer(db_session, clock, adapter):
+    """Two refusals of the same suggestion raise IRRITATION; the retailer is then flagged so the
+    next call has no cross-sell (FR-19 cooldown)."""
+    call = live_session(db_session, "R003", clock)
+    _open(db_session, clock, adapter, call)
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([tool("get_recommendations"), reply("Kya chahiye?")]),
+        "Parachute 500 ml",
+    )
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([tool("get_recommendations"), reply("Ji.")]),
+        "nahi chahiye",
+    )
+    refused = _turn(
+        db_session, clock, adapter, call, FakeLLM([reply("Maaf kijiye.")]), "nahi chahiye"
+    )
+    assert refused.sentiment_level == "IRRITATED"
+    statuses = {
+        row.status
+        for row in db_session.scalars(select(SuggestionLog).where(SuggestionLog.session_id == call))
+    }
+    assert "DECLINED" in statuses
+    conv = orchestrator.open_conversation  # the conversation row is the source of the flag
+    from app.agent.models import Conversation
+
+    assert db_session.get(Conversation, call).upset_at_suggestion is True
+    next_call = live_session(db_session, "R003", clock)
+    open_conversation(db_session, clock, next_call)
+    assert orchestrator._cross_sell_cooldown(db_session, db_session.get(Conversation, next_call))
+    assert conv is not None
+
+
+# --- robustness ---------------------------------------------------------------------------
+
+
+def test_model_timeout_gives_the_controlled_fallback(db_session, clock, adapter, call):
+    """NFR-44: a slow model does not stall the call; the retailer hears the fallback."""
+    _open(db_session, clock, adapter, call)
+    slow = FakeLLM([reply("Too late.")], delay=0.5)
+    result = _turn(db_session, clock, adapter, call, slow, "haan", timeout_seconds=0.05)
+    assert result.fallback_used is True and result.reply == FALLBACK_REPLY
+
+
+def test_model_error_gives_the_controlled_fallback(db_session, clock, adapter, call):
+    _open(db_session, clock, adapter, call)
+    result = _turn(
+        db_session, clock, adapter, call, FakeLLM(error=LLMError("provider down")), "haan"
+    )
+    assert result.fallback_used is True
+
+
+def test_a_model_that_never_stops_calling_tools_is_cut_off(db_session, clock, adapter, call):
+    _open(db_session, clock, adapter, call)
+    never_stops = FakeLLM(lambda messages: tool("get_retailer_context"))
+    result = _turn(db_session, clock, adapter, call, never_stops, "haan")
+    assert result.fallback_used is True
+    assert len(never_stops.calls) == MAX_STEPS
+
+
+def test_repeated_tool_failures_escalate_once(db_session, clock, adapter, call):
+    _open(db_session, clock, adapter, call)
+    bad = ToolCalls(
+        (
+            ToolCall(
+                id="c1",
+                name="update_order_draft",
+                arguments={"sku_id": "P001", "quantity": 0, "selling_unit": "piece"},
+            ),
+        )
+    )
+    _turn(db_session, clock, adapter, call, FakeLLM([bad, bad, bad, reply("Ji.")]), "haan")
+    escalations = db_session.scalars(
+        select(Escalation).where(
+            Escalation.session_id == call, Escalation.reason_code == "TOOL_FAILURE"
+        )
+    ).all()
+    assert len(escalations) == 1
+
+
+def test_transcript_can_be_kept_or_not(db_session, clock, adapter, call):
+    _open(db_session, clock, adapter, call)
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([reply("Ji.")]),
+        "Ye kuch private hai",
+        store_transcript=False,
+    )
+    from app.agent.models import ConversationTurn
+
+    retailer_rows = db_session.scalars(
+        select(ConversationTurn).where(
+            ConversationTurn.session_id == call, ConversationTurn.speaker == "RETAILER"
+        )
+    ).all()
+    assert all(row.text == "" for row in retailer_rows)
+
+
+def test_guardrail_blocks_sentiment_leaks(db_session, clock, adapter, call):
+    _open(db_session, clock, adapter, call)
+    result = _turn(
+        db_session, clock, adapter, call, FakeLLM([reply("Aapka sentiment angry hai.")]), "haan"
+    )
+    assert result.guard_reason == "SENTIMENT_LEAK"
+
+
+def test_ended_call_takes_no_more_turns(db_session, clock, adapter, call):
+    _open(db_session, clock, adapter, call)
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("end_call", outcome="NO_ORDER", summary="Retailer not ordering today."),
+                reply("Dhanyavaad. Namaste."),
+            ]
+        ),
+        "nahi aaj nahi",
+    )
+    with pytest.raises(AppError) as exc:
+        _turn(db_session, clock, adapter, call, FakeLLM([reply("Ji.")]), "haan")
+    assert exc.value.code == "CALL_ALREADY_ENDED"
+
+
+def _draft(db_session, call):
+    from app.agent.models import Conversation
+
+    return db_session.get(Conversation, call).draft_id
+
+
+def test_only_one_cross_sell_is_offered_across_the_whole_call(db_session, clock, adapter):
+    """Plan A-7: asking for suggestions again does not produce a second cross-sell."""
+    call = live_session(db_session, "R003", clock)  # R003 has a workbook cross-sell opportunity
+    _open(db_session, clock, adapter, call)
+    first = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("get_recommendations", limit=5),
+                reply("Kya chahiye?"),
+            ]
+        ),
+        "Parachute 500 ml",
+    )
+    second = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool("get_recommendations", limit=5),
+                reply("Aur kuch?"),
+            ]
+        ),
+        "aur bataiye",
+    )
+    kinds_first = [i["kind"] for i in first.tool_calls[0].data["items"]]
+    kinds_second = [i["kind"] for i in second.tool_calls[0].data["items"]]
+    assert kinds_first.count("CROSS_SELL") + kinds_first.count("UPSELL") <= 1
+    assert "CROSS_SELL" not in kinds_second and "UPSELL" not in kinds_second

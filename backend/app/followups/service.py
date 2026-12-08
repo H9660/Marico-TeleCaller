@@ -211,3 +211,15 @@ def mark_do_not_call(session: Session, clock: Clock, *, session_id: str) -> DoNo
         cancelled_jobs=cancelled_jobs,
         cancelled_callbacks=len(callbacks),
     )
+
+
+def has_escalation(session: Session, session_id: str, reason_code: str) -> bool:
+    """True if an escalation with this reason already exists for the call (no duplicates)."""
+    return (
+        session.scalar(
+            select(Escalation.escalation_id).where(
+                Escalation.session_id == session_id, Escalation.reason_code == reason_code
+            )
+        )
+        is not None
+    )

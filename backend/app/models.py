@@ -7,6 +7,7 @@ here gives Alembic and test setup one complete `Base.metadata`.
 
 def load_all_models() -> None:
     # Imported for their side effect of registering tables on Base.metadata.
+    import app.agent.models  # noqa: F401
     import app.campaigns.models  # noqa: F401
     import app.catalogue.models  # noqa: F401
     import app.followups.models  # noqa: F401

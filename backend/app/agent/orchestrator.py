@@ -1,0 +1,473 @@
+"""The agent orchestrator: one conversation turn, end to end (plan M8, ADR-001, ADR-018).
+
+A turn:
+1. Record what the retailer said; read the deterministic sentiment signals.
+2. Build the policy context (rules, the state of this call, the order so far).
+3. Ask the model for its next step, up to a step limit and a time limit. It can call tools.
+   Each tool is validated and enforced by the backend (tools.py).
+4. Apply the guardrails to the reply (guardrails.py).
+5. Apply the policy effects: pause suggestions when upset, escalate on abuse, escalate after
+   repeated tool failures.
+6. Save the conversation state, so the next turn starts from the same place.
+
+If the model fails or runs out of time, the retailer hears a controlled fallback (NFR-44).
+"""
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
+from dataclasses import dataclass, field
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.agent import guardrails
+from app.agent.llm import LLM, LLMError, LLMStep, LLMTimeout, Message, ToolCalls
+from app.agent.models import Conversation, ConversationTurn, SentimentEvent, SuggestionLog
+from app.agent.policy import POLICY_PROMPT, context_block, state_instructions
+from app.agent.sentiment import (
+    Level,
+    SentimentChange,
+    SentimentState,
+    SentimentTracker,
+    Signals,
+    SignalSource,
+    detect_signals,
+    is_apology,
+)
+from app.agent.tools import ToolContext, ToolResult, execute, pause_suggestions, tool_specs
+from app.campaigns import service as campaigns
+from app.core.clock import Clock
+from app.core.errors import AppError
+from app.core.ids import IdPrefix, new_id
+from app.followups import service as followups
+from app.orders import service as orders
+from app.orders.adapters import DistributorOrderAdapter
+from app.orders.schemas import DraftView, OrderRecord
+from app.retailers import service as retailers
+
+FALLBACK_REPLY = (
+    "Maaf kijiye, abhi thodi takneeki dikkat aayi hai. Kya aap ek baar phir bata sakte hain?"
+)
+MAX_STEPS = 6
+HISTORY_TURNS = 12
+ESCALATE_AFTER_TOOL_FAILURES = 3
+ESCALATE_AFTER_CLARIFICATIONS = 3
+_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="llm")
+
+
+@dataclass(frozen=True)
+class TurnResult:
+    reply: str
+    fallback_used: bool
+    guard_reason: str | None
+    state: str
+    sentiment_level: str
+    selling_paused: bool
+    ended: bool
+    tool_calls: tuple[ToolResult, ...]
+    submitted_order: OrderRecord | None
+    draft: DraftView | None
+    notes: list[str] = field(default_factory=list)
+
+
+# --- conversation rows --------------------------------------------------------------------
+
+
+def open_conversation(session: Session, clock: Clock, session_id: str) -> Conversation:
+    """Start the agent for a live call. Idempotent: an open conversation is returned as is."""
+    existing = session.get(Conversation, session_id)
+    if existing is not None:
+        return existing
+    live = campaigns.get_session(session, session_id)  # CALL_SESSION_NOT_FOUND
+    if live.status != "ACTIVE":
+        raise AppError("CALL_ALREADY_ENDED", "This call has already ended.", http_status=409)
+    now = clock.now()
+    conversation = Conversation(
+        session_id=session_id,
+        retailer_id=live.retailer_id,
+        distributor_id=retailers.get_distributor_id(session, live.retailer_id),
+        state="LISTENING",
+        refusals="{}",
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(conversation)
+    session.flush()
+    return conversation
+
+
+def _load_sentiment(conv: Conversation) -> SentimentState:
+    return SentimentState(
+        level=Level(conv.sentiment_level),
+        calm_streak=conv.calm_streak,
+        selling_paused=conv.selling_paused,
+        apology_given=conv.apology_given,
+        refusals_by_sku=json.loads(conv.refusals or "{}"),
+        interruptions=conv.interruptions,
+    )
+
+
+def _save_sentiment(conv: Conversation, state: SentimentState) -> None:
+    conv.sentiment_level = int(state.level)
+    conv.calm_streak = state.calm_streak
+    conv.selling_paused = state.selling_paused
+    conv.apology_given = state.apology_given
+    conv.refusals = json.dumps(state.refusals_by_sku)
+    conv.interruptions = state.interruptions
+
+
+def _cross_sell_cooldown(session: Session, conv: Conversation) -> bool:
+    """True if the retailer was upset at a suggestion on their previous call (FR-19)."""
+    previous = session.scalar(
+        select(Conversation.upset_at_suggestion)
+        .where(
+            Conversation.retailer_id == conv.retailer_id, Conversation.session_id != conv.session_id
+        )
+        .order_by(Conversation.created_at.desc())
+        .limit(1)
+    )
+    return bool(previous)
+
+
+def _phase(draft: DraftView | None) -> str:
+    if draft is None:
+        return "GREETING"
+    return draft.status
+
+
+def _record_turn(
+    session: Session,
+    clock: Clock,
+    session_id: str,
+    turn_no: int,
+    speaker: str,
+    text: str,
+    store: bool,
+) -> None:
+    session.add(
+        ConversationTurn(
+            turn_id=new_id(IdPrefix.TURN),
+            session_id=session_id,
+            turn_no=turn_no,
+            speaker=speaker,
+            text=text if store else "",
+            created_at=clock.now(),
+        )
+    )
+
+
+def _record_sentiment(
+    session: Session,
+    clock: Clock,
+    session_id: str,
+    turn_no: int,
+    change: SentimentChange,
+    phase: str,
+) -> None:
+    session.add(
+        SentimentEvent(
+            event_id=new_id(IdPrefix.SENTIMENT),
+            session_id=session_id,
+            turn_no=turn_no,
+            previous_level=Level(change.previous).name,
+            level=Level(change.current).name,
+            source=change.source.value,
+            categories=",".join(change.categories),
+            phase=phase,
+            created_at=clock.now(),
+        )
+    )
+
+
+# --- messages -----------------------------------------------------------------------------
+
+
+def _history(session: Session, session_id: str) -> list[Message]:
+    rows = session.scalars(
+        select(ConversationTurn)
+        .where(ConversationTurn.session_id == session_id)
+        .order_by(ConversationTurn.turn_no.desc(), ConversationTurn.created_at.desc())
+        .limit(HISTORY_TURNS)
+    ).all()
+    messages: list[Message] = []
+    for row in reversed(rows):
+        if row.speaker == "RETAILER" and row.text:
+            messages.append(Message("user", row.text))
+        elif row.speaker == "AGENT" and row.text:
+            messages.append(Message("assistant", row.text))
+    return messages
+
+
+def _base_messages(
+    session: Session, clock: Clock, conv: Conversation, tracker: SentimentTracker, opening: bool
+) -> list[Message]:
+    context = retailers.get_retailer_context(session, conv.retailer_id, clock)
+    draft = orders.get_draft(session, conv.draft_id) if conv.draft_id else None
+    profile = context.retailer
+    messages = [
+        Message("system", POLICY_PROMPT),
+        Message("system", state_instructions(tracker.state, abuse_stopped=conv.abuse_escalated)),
+        Message(
+            "system",
+            context_block(
+                name=profile.display_name,
+                city=profile.city,
+                language=profile.preferred_language,
+                outlet=profile.outlet_type,
+                segment=profile.segment,
+                draft=draft,
+            ),
+        ),
+    ]
+    messages += _history(session, conv.session_id)
+    if opening:
+        messages.append(
+            Message(
+                "user",
+                "[The call has just connected. Greet the retailer and "
+                "check you are speaking with the right shop.]",
+            )
+        )
+    return messages
+
+
+# --- policy effects -----------------------------------------------------------------------
+
+
+def _apply_effects(
+    session: Session,
+    clock: Clock,
+    conv: Conversation,
+    tracker: SentimentTracker,
+    counters: dict[str, int],
+    notes: list[str],
+    *,
+    offers_on_table: bool,
+) -> None:
+    """Enforced consequences of the state, applied after every step (ADR-018, FR-15)."""
+    if tracker.state.selling_paused and not conv.selling_paused:
+        pause_suggestions(session, clock, conv.session_id)
+        if offers_on_table:
+            conv.upset_at_suggestion = True  # upset while a suggestion was on the table
+        notes.append("selling_paused")
+    if tracker.state.level == Level.ABUSIVE and not conv.abuse_escalated and not conv.ended:
+        followups.create_escalation(
+            session,
+            clock,
+            session_id=conv.session_id,
+            reason_code="ABUSIVE_LANGUAGE",
+            summary="Retailer used abusive language. The call was closed politely.",
+        )
+        conv.abuse_escalated = True
+        notes.append("abuse_escalated")
+    if (
+        counters["tool_failures"] >= ESCALATE_AFTER_TOOL_FAILURES
+        and not conv.ended
+        and (not followups.has_escalation(session, conv.session_id, "TOOL_FAILURE"))
+    ):
+        followups.create_escalation(
+            session,
+            clock,
+            session_id=conv.session_id,
+            reason_code="TOOL_FAILURE",
+            summary="Repeated system problems during the call. Handed to a person.",
+        )
+        notes.append("tool_failure_escalated")
+    if (
+        counters["clarifications"] >= ESCALATE_AFTER_CLARIFICATIONS
+        and not conv.ended
+        and (
+            not followups.has_escalation(session, conv.session_id, "REPEATED_CLARIFICATION_FAILURE")
+        )
+    ):
+        followups.create_escalation(
+            session,
+            clock,
+            session_id=conv.session_id,
+            reason_code="REPEATED_CLARIFICATION_FAILURE",
+            summary="The retailer's quantity could not be understood after several tries.",
+        )
+        notes.append("clarification_escalated")
+
+
+def _update_counters(result: ToolResult, counters: dict[str, int]) -> None:
+    if not result.ok:
+        counters["tool_failures"] += 1
+    else:
+        counters["tool_failures"] = 0
+    if (
+        result.name == "resolve_quantity_unit"
+        and result.ok
+        and result.data.get("requires_clarification")
+    ):
+        counters["clarifications"] += 1
+    elif result.ok and result.name == "resolve_quantity_unit":
+        counters["clarifications"] = 0
+
+
+# --- the model loop -----------------------------------------------------------------------
+
+
+def _ask_model(llm: LLM, messages: list[Message], timeout: float) -> LLMStep:
+    tools = tool_specs()
+    future = _EXECUTOR.submit(llm.next_step, messages, tools)
+    try:
+        return future.result(timeout=timeout)
+    except FutureTimeout:
+        future.cancel()
+        raise LLMTimeout("the model did not answer in time") from None
+
+
+def run_turn(
+    session: Session,
+    clock: Clock,
+    llm: LLM,
+    adapter: DistributorOrderAdapter,
+    session_id: str,
+    utterance: str | None,
+    *,
+    timeout_seconds: float = 8.0,
+    correlation_id: str | None = None,
+    store_transcript: bool = True,
+) -> TurnResult:
+    """One turn. `utterance=None` is the opening turn, when the call has just connected."""
+    conv = session.scalar(
+        select(Conversation).where(Conversation.session_id == session_id).with_for_update()
+    )
+    if conv is None:
+        raise AppError(
+            "CONVERSATION_NOT_OPEN", "Open the conversation before the first turn.", http_status=409
+        )
+    if conv.ended:
+        raise AppError("CALL_ALREADY_ENDED", "This call has already ended.", http_status=409)
+
+    turn_no = conv.turn_count + 1
+    conv.turn_count = turn_no
+    conv.state = "PROCESSING"
+    tracker = SentimentTracker(state=_load_sentiment(conv))
+    notes: list[str] = []
+    counters = {"tool_failures": 0, "clarifications": 0}
+    phase_draft = orders.get_draft(session, conv.draft_id) if conv.draft_id else None
+
+    signals: Signals | None = None
+    offers_on_table = False
+    if utterance is not None:
+        signals = detect_signals(utterance)
+        _record_turn(session, clock, session_id, turn_no, "RETAILER", utterance, store_transcript)
+        offered = session.scalars(
+            select(SuggestionLog).where(
+                SuggestionLog.session_id == session_id, SuggestionLog.status == "OFFERED"
+            )
+        ).all()
+        offers_on_table = bool(offered)
+        refused = tuple(row.sku_id for row in offered) if signals.refusal else ()
+        if signals.refusal:
+            for row in offered:  # a refused suggestion is recorded as declined
+                row.status = "DECLINED"
+                row.updated_at = clock.now()
+        changes = tracker.observe_retailer_turn(signals, refused_skus=refused)
+        for change in changes:
+            _record_sentiment(session, clock, session_id, turn_no, change, _phase(phase_draft))
+
+    ctx = ToolContext(
+        session=session,
+        clock=clock,
+        conversation=conv,
+        tracker=tracker,
+        adapter=adapter,
+        turn_no=turn_no,
+        signals=signals,
+        cross_sell_cooldown=_cross_sell_cooldown(session, conv),
+        correlation_id=correlation_id,
+    )
+    _apply_effects(session, clock, conv, tracker, counters, notes, offers_on_table=offers_on_table)
+
+    messages = _base_messages(session, clock, conv, tracker, opening=utterance is None)
+    results: list[ToolResult] = []
+    reply_text: str | None = None
+    fallback = False
+    try:
+        for _ in range(MAX_STEPS):
+            step = _ask_model(llm, messages, timeout_seconds)
+            if not isinstance(step, ToolCalls):
+                reply_text = step.text
+                break
+            messages.append(Message("assistant", "", tool_calls=step.calls))
+            for call in step.calls:
+                level_before = tracker.state.level
+                result = execute(ctx, call.name, call.arguments)
+                results.append(result)
+                _update_counters(result, counters)
+                messages.append(
+                    Message(
+                        "tool",
+                        json.dumps(
+                            {"ok": result.ok, "code": result.code, "data": result.data},
+                            ensure_ascii=False,
+                            default=str,
+                        ),
+                        tool_call_id=call.id,
+                    )
+                )
+                if (
+                    call.name == "report_sentiment"
+                    and result.ok
+                    and tracker.state.level > level_before
+                ):
+                    _record_sentiment(
+                        session,
+                        clock,
+                        session_id,
+                        turn_no,
+                        SentimentChange(
+                            previous=level_before,
+                            current=tracker.state.level,
+                            source=SignalSource.MODEL,
+                            categories=("MODEL_JUDGEMENT",),
+                        ),
+                        _phase(phase_draft),
+                    )
+                _apply_effects(
+                    session, clock, conv, tracker, counters, notes, offers_on_table=offers_on_table
+                )
+            messages.append(
+                Message(
+                    "system",
+                    state_instructions(
+                        tracker.state, abuse_stopped=conv.abuse_escalated or conv.ended
+                    ),
+                )
+            )
+    except (LLMError, AppError):
+        reply_text = None
+    if reply_text is None:
+        fallback = True
+        reply_text = FALLBACK_REPLY
+
+    guarded = guardrails.check_reply(reply_text, submitted_this_turn=ctx.submitted_this_turn)
+    final_text = guarded.text
+    if is_apology(final_text):
+        tracker.record_apology()
+    _record_turn(session, clock, session_id, turn_no, "AGENT", final_text, store_transcript)
+
+    _save_sentiment(conv, tracker.state)
+    conv.state = "LISTENING"
+    conv.updated_at = clock.now()
+    session.flush()
+    draft = orders.get_draft(session, conv.draft_id) if conv.draft_id else None
+    return TurnResult(
+        reply=final_text,
+        fallback_used=fallback,
+        guard_reason=guarded.reason,
+        state=conv.state,
+        sentiment_level=Level(tracker.state.level).name,
+        selling_paused=tracker.state.selling_paused,
+        ended=conv.ended,
+        tool_calls=tuple(results),
+        submitted_order=(
+            OrderRecord.model_validate(ctx.submitted_order) if ctx.submitted_order else None
+        ),
+        draft=draft,
+        notes=notes,
+    )
