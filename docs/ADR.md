@@ -1,0 +1,687 @@
+# Architecture Decision Records (ADRs)
+
+**Project:** Marico AI General Trade Telecalling Agent\
+**Status:** All ADRs accepted (2026-12-08)\
+**Version:** 0.2
+
+This file records material architectural choices, their context, and
+trade-offs. Changing an accepted decision requires a new or superseding
+ADR.
+
+------------------------------------------------------------------------
+
+## ADR-001: Separate conversational intelligence from business orchestration
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+The product must understand natural speech and conduct a natural sales
+conversation, but it must also perform controlled business operations
+such as inventory validation, order mutation, confirmation, and
+submission. A language model can interpret ambiguous language but should
+not be the source of truth for transactional state.
+
+### Decision
+
+Use an AI conversation layer for language understanding and response
+generation, with a separate backend orchestrator and business services
+for tool execution and policy enforcement.
+
+The LLM may: - Interpret retailer utterances. - Extract candidate
+product, quantity, unit, and intent. - Ask clarification questions. -
+Select from a bounded set of tools. - Explain validated backend results.
+
+The backend shall: - Resolve retailer identity. - Validate all tool
+inputs. - Enforce inventory and order rules. - Maintain authoritative
+order state. - Require explicit confirmation. - Submit orders
+idempotently.
+
+### Consequences
+
+**Positive** - Limits the impact of hallucinations. - Makes business
+rules testable. - Supports provider/model replacement. - Creates a clear
+audit trail.
+
+**Negative** - Requires explicit API/tool contracts. - Some
+conversational flows need additional backend round trips.
+
+------------------------------------------------------------------------
+
+## ADR-002: Use `Call_Scenarios` as test data, not executable tools
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+The supplied `Call_Scenarios` table describes situations such as normal
+ordering, ambiguity, stock constraints, language switching, complaints,
+callbacks, and escalation. These describe expected behaviours rather
+than discrete business operations.
+
+### Decision
+
+Treat `Call_Scenarios` as a scenario-driven test repository. Define
+business tools separately, such as `check_inventory`,
+`update_order_draft`, `validate_order`, `submit_order`,
+`schedule_callback`, and `escalate_to_human`. The full tool list is
+maintained in `api_design.md` §13.
+
+The `Call_Scenarios` sheet in `Marico_Synthetic_Data.xlsx` is the
+**ground truth** for scenarios: 19 scenarios, `CS01`–`CS19`. Where the
+challenge PDF or the workbook README mention 20 scenarios, the sheet
+takes precedence. The challenge's live surprise scenarios are tested in
+addition to these.
+
+### Consequences
+
+**Positive** - Separates test coverage from runtime capabilities. -
+Avoids creating a tool for every scenario. - Allows multiple scenarios
+to exercise the same tool sequence. - Makes automated regression testing
+straightforward.
+
+**Negative** - Requires scenario fixtures and expected outcomes to be
+modelled explicitly.
+
+------------------------------------------------------------------------
+
+## ADR-003: Backend-managed identity and outbound call sessions
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+The product initiates outbound calls. A browser login/session-storage
+customer ID is not a reliable identity mechanism for a telephone call
+and is not necessarily available to the retailer.
+
+### Decision
+
+The campaign/calling backend shall create an internal call attempt and
+call-session ID, associate it with the selected retailer, and map the
+telephony provider's call ID to that session. The agent retrieves
+retailer context through this trusted session mapping.
+
+A browser-based prototype may simulate call initiation, but the backend
+identity contract should remain the same.
+
+For now we are keeping max call attempts at **3** or less if they fail.
+
+### Consequences
+
+**Positive** - Works for actual outbound telephony. - Avoids trusting
+client-supplied retailer identity. - Supports audit and call outcome
+correlation.
+
+**Negative** - Requires call-session lifecycle and provider-ID mapping.
+
+------------------------------------------------------------------------
+
+## ADR-004: Maintain an authoritative backend order state machine
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+Retailers may change quantities, add/remove products, or interrupt the
+agent during order capture. Conversation history alone is not a reliable
+representation of the current order.
+
+### Decision
+
+Maintain an order draft in the backend with versioned state transitions:
+
+`EMPTY → DRAFT → VALIDATING → AWAITING_CONFIRMATION → CONFIRMED → SUBMITTED`
+
+Additional outcomes include `CANCELLED` and `FAILED`. The backend owns
+line items and draft version. Updating a line replaces its quantity
+unless the retailer explicitly asks to add more.
+
+Confirmation applies to an exact draft version. Any subsequent change
+requires revalidation and a new read-back/confirmation.
+
+### Consequences
+
+**Positive** - Prevents stale quantities and accidental additive
+updates. - Supports auditability and reliable retries. - Makes
+confirmation semantics explicit.
+
+**Negative** - Requires state-transition validation and optimistic
+concurrency/version checks.
+
+------------------------------------------------------------------------
+
+## ADR-005: Require explicit confirmation and idempotent order submission
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+The challenge requires the agent to read back the complete order and
+obtain explicit confirmation before finalising it. Network retries or
+provider timeouts could otherwise create duplicate orders.
+
+### Decision
+
+The order service shall submit only a valid, explicitly confirmed draft
+version. Submission shall require an idempotency key and return the
+original result for a repeated request with the same key.
+
+The agent shall claim success only after receiving a successful backend
+acknowledgement.
+
+### Consequences
+
+**Positive** - Reduces accidental or duplicate orders. - Aligns with the
+explicit-confirmation requirement. - Handles retry ambiguity more
+safely.
+
+**Negative** - Requires idempotency storage and clear handling of
+unknown submission outcomes.
+
+------------------------------------------------------------------------
+
+## ADR-006: Keep recommendation logic deterministic in the initial prototype
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+The challenge requires personalised replenishment, cross-sell, and
+upsell recommendations. The supplied data includes purchase history,
+retailer preferences, product catalogue, and distributor inventory.
+Recommendation decisions must be explainable and constrained by
+available stock.
+
+### Decision
+
+Implement an initial deterministic recommendation service using
+available structured data: - Historical SKU purchases and quantities. -
+Average monthly quantity and days since last order. - Retailer
+segment/outlet type and preferences where present. -
+Distributor-specific inventory. - Explicit eligibility and ranking
+rules.
+
+The LLM may explain or conversationally present the result, but it shall
+**not** be the sole authority for product eligibility or suggested
+quantities. Suggested quantities are prompts for discussion, not
+automatic order quantities.
+
+Later on we can also recommend the retailer some new items that he/she does not orders but might be of use to them.
+
+### Consequences
+
+**Positive** - Explainable and reproducible. - Easier to test against
+the synthetic dataset. - Prevents unsupported recommendations.
+
+**Negative** - Less adaptive than a trained recommendation model. - Rule
+thresholds need calibration and may initially be simple.
+
+------------------------------------------------------------------------
+
+## ADR-007: Resolve colloquial units through explicit catalogue mappings
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+The challenge explicitly tests expressions such as "10 boxes instead of
+10 pieces". Product pack sizes and selling units may vary by SKU.
+Guessing a conversion can materially alter an order.
+
+### Decision
+
+Use a SKU-specific unit mapping supplied by product/catalogue data.
+Convert only when the mapping is explicit. If a mapping is missing or
+ambiguous, ask the retailer to clarify. Store canonical quantity and
+unit in the order draft, retaining the spoken unit/resolution metadata
+for audit where appropriate.
+
+**Supplied data:** `Product_Master.Selling_Unit` holds only each SKU's
+base selling unit (`piece`, `1-litre pack`, `5-litre pack`, `sachet`).
+The workbook contains **no** box/carton/case/peti conversion. Therefore:
+
+-   Quantities are stored as an integer count of the SKU's
+    `Selling_Unit`.
+-   For box/carton/case/peti, or any unit without an explicit mapping,
+    the agent **always asks the retailer** for the quantity in the
+    selling unit. It never assumes a pack size.
+-   If the retailer states the pack content ("ek box mein 24 piece"),
+    the backend (not the LLM) does the multiplication, and the result is
+    read back in selling units before it is added. This retailer-stated
+    mapping applies only to that call and is never stored as catalogue
+    data.
+-   Litre quantities for litre-packed SKUs convert only when the SKU is
+    resolved and the quantity divides evenly by the pack size. Per the
+    workbook README, Saffola Gold 10 litres = 10 × 1-litre packs.
+    The read-back states the pack explicitly.
+
+We also need number-word mappings per language, e.g. `das` = 10 in
+Hindi. These are maintained as data and extended per language.
+
+### Consequences
+
+**Positive** - Prevents incorrect quantities. - Makes unit conversion
+testable. - Supports regional/colloquial language handling without
+trusting free-form model arithmetic.
+
+**Negative** - Requires complete, maintained unit-conversion data. -
+Some conversations will need an extra clarification turn.
+
+------------------------------------------------------------------------
+
+## ADR-008: Validate distributor inventory at recommendation and submission stages
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+The challenge states that the retailer-to-distributor mapping must be
+used and that the agent must not accept quantities above
+`Available_Stock_Units`. The supplied inventory is a snapshot and may
+become stale.
+
+### Decision
+
+Use mapped distributor inventory when filtering recommendations and
+validating order drafts. Revalidate close to submission. In production,
+prefer an inventory reservation or atomic allocation API if available.
+If the source only provides snapshots, communicate the limitation and
+handle stock changes as a submission failure requiring retailer
+confirmation of a revised order.
+
+### Consequences
+
+**Positive** - Respects the supplied business rule. - Reduces
+stale-stock errors. - Provides a path to production inventory
+consistency.
+
+**Negative** - Revalidation adds latency. - True stock guarantees
+require distributor-system support.
+
+------------------------------------------------------------------------
+
+## ADR-009: Separate live media streaming from asynchronous campaign/event processing
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+Voice interaction is latency-sensitive. Campaign scheduling, callbacks,
+call outcomes, and analytics are asynchronous workflows and need
+durability.
+
+### Decision
+
+Keep the live audio/media path direct between the telephony/voice
+gateway and voice runtime. Use a durable queue/event bus for campaign
+jobs, retries, callbacks, call lifecycle events, order events, and
+analytics. Do not route every audio chunk through Kafka or another
+durable event bus.
+
+### Consequences
+
+**Positive** - Avoids unnecessary latency in the audio path. - Provides
+durable processing for background work. - Allows campaign and analytics
+workers to scale independently.
+
+**Negative** - Requires separate operational patterns for real-time
+media and asynchronous events.
+
+------------------------------------------------------------------------
+
+## ADR-010: Use a modular monolith for the initial prototype
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+The challenge prioritises a functional prototype and business logic.
+Premature microservices, Kubernetes, Kafka, and vector databases would
+increase implementation and operational complexity before requirements
+are validated.
+
+### Decision
+
+Start with a modular Python/FastAPI application with clear
+modules/interfaces for campaigns, voice sessions, context,
+recommendations, inventory, orders, callbacks, and escalation. Use
+PostgreSQL as the primary structured store. Add Redis only where active
+session/cache needs justify it. Introduce queues and independently
+deployed workers as the scale requirements demand.
+
+### Consequences
+
+**Positive** - Faster implementation and easier local testing. - Clear
+module boundaries preserve a future service-extraction path. - Lower
+operational overhead.
+
+**Negative** - A single deployment has a shared release boundary. -
+Requires discipline to keep module dependencies clean.
+
+------------------------------------------------------------------------
+
+## ADR-011: Use PostgreSQL for structured business data; defer vector database
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+The supplied data is structured: retailers, products, purchase history,
+preferences, distributor inventory, and scenarios. These are best
+retrieved with relational queries. Semantic retrieval of old
+conversations is not a demonstrated initial requirement.
+
+### Decision
+
+Use PostgreSQL for structured business records and order state. Use
+Redis for active session state or short-lived cache if needed. Defer
+vector storage until unstructured conversation retrieval is required and
+measured to add value. Store recordings/transcripts in object storage
+only if collected and governed by retention/access policy.
+
+Regarding the object storage part, its upto us if we want to store them or not. But it should not break rest of the pipeline.
+
+### Consequences
+
+**Positive** - Simple, consistent data model. - Avoids unnecessary
+infrastructure. - Keeps transactional records queryable and auditable.
+
+**Negative** - Semantic search over long historical transcripts would
+require a later extension.
+
+------------------------------------------------------------------------
+
+## ADR-012: Use streaming STT → LLM → TTS for the initial voice prototype
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+The challenge explicitly expects the architecture explanation to cover
+speech-to-text, text-to-speech, language model, conversation logic,
+recommendation engine, and data integration. A modular pipeline also
+makes each stage measurable and replaceable.
+
+### Decision
+
+Start with streaming STT, LLM orchestration, and streaming TTS behind
+provider adapters. Evaluate an Indian-language provider such as Sarvam
+for Hindi and other target languages. Run a proof of concept for
+language quality, first-audio latency, interruption/cancellation
+behaviour, cost, and API limits before final provider selection.
+
+Native speech-to-speech may be evaluated later, but is not required for
+the first prototype.
+
+### Consequences
+
+**Positive** - Clear separation of responsibilities. - Easier debugging
+and per-stage latency measurement. - Matches the challenge's stated
+architecture deliverable.
+
+**Negative** - Pipeline latency may be higher than a well-integrated
+native speech-to-speech system. - Text/audio synchronisation and
+cancellation need careful handling.
+
+------------------------------------------------------------------------
+
+## ADR-013: Treat interrupted output as unplayed, not as reusable completed content
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+The agent should not store the call details 
+
+### Decision
+
+On barge-in, stop playback and cancel generation where supported. Track
+the response as interrupted and preserve committed business state. If
+the retailer asks again, regenerate from current authoritative state.
+Cache stable underlying data (for example, product catalogue facts) with
+suitable invalidation/TTL rather than caching arbitrary partial
+conversational audio. Dynamic data such as inventory and order status
+must not be served from stale cache.
+
+### Consequences
+
+**Positive** - Avoids replaying incomplete or stale responses. -
+Maintains consistency with current order and inventory state. - Still
+allows safe caching of stable data.
+
+**Negative** - Repeated questions may incur additional model or tool
+calls.
+
+------------------------------------------------------------------------
+
+## ADR-014: Design for 500,000 call attempts/day, validate with workload assumptions
+
+**Status:** Accepted\
+**Date:** 2026-12-08
+
+### Context
+
+The challenge asks for a roadmap to scale to 500,000 outlets called in a
+day. The exact definition (attempts versus answered/completed calls),
+calling window, retry policy, and average duration are not specified.
+
+### Decision
+
+Design campaign scheduling and call initiation as horizontally scalable
+workers fed by a durable queue. Scale voice/media workers based on
+concurrent active calls and provider/model limits. Keep analytics
+asynchronous. Produce a capacity model with explicit assumptions and
+validate it using load tests.
+
+An illustrative 8-hour window implies about 17.36 call attempts/second
+on average. At 3- and 5-minute average connected durations, rough
+average concurrency would be about 3,125 and 5,208 respectively; peak
+capacity will be higher.
+
+We will use the exotel web-socket streaming api https://docs.exotel.com/exotel-agentstream/ for persistence connection
+
+and the Exotel Bidirectional Voicebot Applet with it.
+
+updated-extension-guide-working-with-the-stream-and-voicebot-applet?https%252525253A%252525252F%252525252Fdocs.exotel.com%252525252Fexotel-agentstream%252525253F_gl=1*mc6zdw*_gcl_aw*R0NMLjE3NzMzOTM0MzQuQ2p3S0NBanc2ODdOQmhCNEVpd0FRNjQ1ZGluWEVGR1R5VkpEeTBuY19Zanpad2VQUG5RaHBhNklhR1lIXzhzc042TG5UcFpsaUMta1dSb0NWTU1RQXZEX0J3RQ..*_gcl_au*MTQ5ODE5MTAwNS4xNzczMTIzNzcy*_ga*MTc4MjAxMjI3OC4xNzc1NjQ2MDU1*_ga_VGJ56BFYBZ*czE3NzU3MTQ0MzIkbzExOCRnMSR0MTc3NTcxNDQzMiRqNjAkbDAkaDM3Mjk5MzI4%252525252F%252525252C1*mc6zdw*_gcl_aw*R0NMLjE3NzMzOTM0MzQuQ2p3S0NBanc2ODdOQmhCNEVpd0FRNjQ1ZGluWEVGR1R5VkpEeTBuY19Zanpad2VQUG5RaHBhNklhR1lIXzhzc042TG5UcFpsaUMta1dSb0NWTU1%2F%2F%2F&utm_source=chatgpt.com
+
+### Consequences
+
+**Positive** - Makes the scale requirement concrete. - Separates call
+scheduling throughput from concurrent media capacity. - Avoids claiming
+an unvalidated capacity number.
+
+**Negative** - Requires provider limits, answer rates, retry policy, and
+traffic distribution to be known for accurate sizing.
+
+------------------------------------------------------------------------
+
+## ADR-015: Support dynamic language detection and switching during calls
+
+**Status:** Accepted  
+**Date:** 2026-12-08
+
+### Context
+
+Customers may switch languages during a conversation or use multiple languages within a single utterance (code-switching). The voice agent must detect these changes and adapt its responses without losing conversation context.
+
+Relying exclusively on an LLM for language detection introduces additional latency and inference cost. A fixed conversation language cannot accommodate multilingual customers.
+
+### Decision
+
+Introduce a dedicated `LanguageManager` component that maintains a `language_state` for each active conversation, including `current_language`, `previous_language`, `detected_language`, `preferred_language`, and detection confidence.
+
+Use a hybrid language detection strategy:
+
+- Use multilingual ASR language metadata as the primary detection signal.
+- Use static text-based language detection when ASR metadata is unavailable or unreliable.
+- Use LLM-based classification as a fallback for ambiguous utterances and code-switching.
+
+Switch languages immediately when the customer explicitly requests a supported language. For implicit language changes, use confidence thresholds and consecutive detection signals to avoid switching because of isolated words or expressions.
+
+Propagate the selected language to the LLM and TTS components while preserving conversation history and customer context. Treat code-switching separately from conversation-level language changes.
+
+### Consequences
+
+**Positive**
+- Supports dynamic language switching during ongoing calls.
+- Reduces unnecessary LLM calls and associated latency.
+- Handles multilingual and code-switched conversations.
+- Keeps language-specific logic isolated from the agent orchestration.
+- Allows additional Indian languages to be introduced incrementally.
+
+**Negative**
+- Requires additional language state management and detection logic.
+- Detection accuracy depends on ASR quality, audio conditions, and language support.
+- Confidence thresholds and switching policies require experimentation.
+- ASR and TTS providers may have different levels of support across languages.
+
+------------------------------------------------------------------------
+
+## ADR-016: Define the order format that the agent should follow for the distributor system
+
+**Status:** Accepted  
+**Date:** 2026-12-08
+
+### Context
+
+The voice agent must convert retailer conversations into structured orders and submit them to the distributor's existing system.
+
+Although the agent may correctly understand the retailer's requested products and quantities, the distributor system may require a specific schema, mandatory fields, product identifiers, and quantity formats.
+
+An agreed order format is therefore necessary to ensure that orders are submitted correctly and consistently.
+
+### Decision
+
+Define a standardized internal order representation that the agent must populate after confirming the retailer's order.
+
+The order should capture essential information such as retailer identification, product or SKU identifiers, quantities, units, and any other mandatory order fields.
+
+Before submission, validate the generated order against the distributor's required schema. Map the internal representation to the distributor's expected API payload and submit it through the supported integration interface.
+
+Here is a sample that we can follow though some brainstorming might be required here.
+
+`{
+  "retailer_id": "R123",
+  "order_items": [
+    {
+      "product_id": "P101",
+      "quantity": 10,
+      "unit": "packets"
+    },
+    {
+      "product_id": "P205",
+      "quantity": 5,
+      "unit": "cartons"
+    }
+  ],
+  "delivery_date": "2026-12-09"
+}`
+
+### Consequences
+
+**Positive**
+- Ensures consistent and structured order generation.
+- Reduces invalid or incomplete order submissions.
+- Separates conversational understanding from distributor-specific integration.
+- Makes it easier to support multiple distributor systems through schema mapping.
+
+**Negative**
+- Requires access to the distributor's API documentation and order schema.
+- Schema changes may require updates to the mapping and validation logic.
+- Additional validation may introduce some submission latency.
+
+------------------------------------------------------------------------
+
+## ADR-017: Use WebRTC for browser audio and Exotel WebSocket streaming for phone audio, behind one Voice Gateway
+
+**Status:** Accepted  
+**Date:** 2026-12-08
+
+### Context
+
+The prototype is tested first in a browser and then over real phone
+calls through Exotel (architecture §7, ADR-014). The two paths carry
+audio very differently. A browser needs real-time media transport with
+connection setup and NAT traversal (STUN/TURN). A phone call through
+Exotel delivers audio over Exotel's bidirectional WebSocket stream. The
+conversation, language handling and business logic must be the same on
+both paths and must stay inside the modular monolith (ADR-001, ADR-010).
+
+### Decision
+
+The application will support two audio communication paths sharing a
+common Agent Orchestrator:
+
+**1. Browser-based voice interactions**
+- Use WebRTC to stream microphone audio from the browser to the backend and return generated speech to the browser.
+- Use LiveKit or Pipecat to manage real-time media transport, connection establishment, and STUN/TURN handling.
+- Maintain low-latency, bidirectional audio streaming.
+
+**2. Telephone-based voice interactions**
+- Use Exotel's bidirectional WebSocket audio streaming to receive customer audio and send generated speech over the active phone call.
+- WebRTC is not required for this communication path.
+- Handle Exotel-specific audio formats and WebSocket message protocols in the Voice Gateway.
+
+**3. Common backend architecture**
+- Implement a Voice Gateway responsible for audio sessions, buffering, format conversion, and interruptions.
+- Communicate with STT and TTS providers such as Sarvam through WebSockets wherever supported.
+- Use streaming APIs for LLM communication to enable incremental response generation.
+- Route both browser and telephone interactions to the same Agent Orchestrator.
+- Keep conversation management, language detection, product and inventory lookups, and order processing as internal modules within the modular monolith.
+- Do not deploy these modules as independent microservices.
+
+**Implementation constraints**
+- **Transport only.** LiveKit/Pipecat are used for media transport and connection setup only. Their built-in LLM, tool or agent features are not used for conversation or business behaviour; that stays with the Agent Orchestrator (ADR-001). Interruption handling is owned by the Voice Gateway. A framework's VAD or turn detection may be reused inside the gateway, behind our interfaces.
+- **One gateway, two transports.** A browser (WebRTC) transport and an Exotel (WebSocket) transport map their wire formats onto the same internal audio frames and control events (start, audio, clear playback, stop, hang-up). Everything downstream of the gateway is transport-agnostic.
+- **No assumed contracts.** The Exotel transport is built only from Exotel's official streaming documentation, recorded as a contract note before implementation.
+- **The LiveKit vs Pipecat choice is open.** It is made after a proof of concept covering latency, stop-playback control, raw-frame access, whether it runs inside the application process, TURN needs beyond localhost, and Windows development support. LiveKit requires a LiveKit server (self-hosted or LiveKit Cloud); that is acceptable as external media infrastructure, but application modules stay in the monolith.
+
+### Consequences
+
+**Positive**
+- The same conversation and business logic serves the browser demo and real phone calls.
+- WebRTC gives the browser path proper real-time media handling and NAT traversal without custom code.
+- Telephony-specific concerns stay isolated in the Voice Gateway and the telephony module.
+- Providers and transports can be replaced without touching business logic (NFR-42).
+
+**Negative**
+- Two transports must be built, tested and kept consistent.
+- A WebRTC framework adds a dependency, and possibly external infrastructure (a LiveKit server or a TURN server).
+- Interruption handling must work across two transports with different playback-control semantics.
+- The framework's own agent pipeline must be deliberately left unused, so it doesn't overlap with the orchestrator.
+
+------------------------------------------------------------------------
+## Open items after acceptance
+
+All ADRs above are accepted. These implementation-level items remain
+open and are tracked in `docs/implementation/implementation-plan.md`
+§7:
+
+- [x] Prototype calling mode: browser first, then Exotel (architecture §7).
+- [ ] Selected STT/TTS provider and measured Hindi performance.
+- [ ] Whether the provider supports immediate playback stop and generation cancellation.
+- [x] Unit/box/carton conversion source: none in the workbook; the agent clarifies with the retailer (ADR-007).
+- [ ] Exact order schema and submission destination for the distributor system.
+- [x] Callback scheduling fields: a date+time field (FR-14 open-question answer).
+- [ ] Consent/DND and recording/retention requirements beyond `Do_Not_Call_Flag`.
+- [ ] Whether Redis is needed in the first iteration.
+- [ ] Whether a queue is needed immediately or only for campaign simulation.
+- [ ] Definition and workload assumptions behind 500,000 calls/day.
+- [x] Dynamic language detection and switching during calls (ADR-015).
+- [x] Voice transport: WebRTC for the browser, Exotel WebSocket for phone, one Voice Gateway (ADR-017).
+- [ ] LiveKit vs Pipecat for browser WebRTC (ADR-017; plan D-16, spike S4).
+
