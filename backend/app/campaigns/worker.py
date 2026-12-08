@@ -23,7 +23,7 @@ from app.campaigns.dialer import Dialer, DialerError, DialResult
 from app.campaigns.eligibility import EligibilityFacts, Ineligible, ineligible_reasons
 from app.campaigns.models import CallAttempt, CallJob, CallSession, Campaign
 from app.campaigns.schemas import CallOutcome, JobStatus, JobType, TickReport
-from app.campaigns.service import attempts_for, called_today, enqueue_job
+from app.campaigns.service import attempts_for, attempts_total, called_today, enqueue_job
 from app.campaigns.timing import next_window_start, window_contains
 from app.core.clock import Clock
 from app.core.ids import IdPrefix, new_id
@@ -132,7 +132,12 @@ def claim_next_job(
         is_first_outreach = job.job_type == JobType.INITIAL.value
         facts = EligibilityFacts(
             do_not_call=context.preferences.do_not_call,
-            attempts_made=attempts_for(session, job.retailer_id),
+            # A callback is the retailer's own request, so it is not limited by the cap.
+            attempts_made=(
+                0
+                if job.job_type == JobType.CALLBACK.value
+                else attempts_for(session, job.retailer_id)
+            ),
             called_today=is_first_outreach and called_today(session, clock, job.retailer_id),
             in_window=window_contains(
                 now,
@@ -180,8 +185,8 @@ def start_attempt(
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"attempts:{job.retailer_id}"}
     )
-    made = attempts_for(session, job.retailer_id)
-    if made >= settings.max_attempts:
+    counts = job.job_type != JobType.CALLBACK.value
+    if counts and attempts_for(session, job.retailer_id) >= settings.max_attempts:
         job.status = JobStatus.CANCELLED.value
         job.note = "MAX_ATTEMPTS_REACHED"
         job.updated_at = now
@@ -190,9 +195,10 @@ def start_attempt(
     attempt = CallAttempt(
         attempt_id=new_id(IdPrefix.CALL_ATTEMPT),
         retailer_id=job.retailer_id,
-        attempt_no=made + 1,
+        attempt_no=attempts_total(session, job.retailer_id) + 1,
         job_id=job.job_id,
         campaign_id=job.campaign_id,
+        counts_toward_cap=counts,
         started_at=now,
     )
     session.add(attempt)
@@ -241,7 +247,12 @@ def finish_dial(
     attempt.finished_at = now if session_status == "ENDED" else None
 
     retry = outcome in (CallOutcome.UNANSWERED, CallOutcome.FAILED_TO_CONNECT)
-    if retry and attempt.attempt_no < settings.max_attempts:
+    # Only outreach is retried; an unanswered callback is left for the operator to reschedule.
+    if (
+        retry
+        and attempt.counts_toward_cap
+        and attempts_for(session, job.retailer_id) < settings.max_attempts
+    ):
         enqueue_job(
             session,
             clock,

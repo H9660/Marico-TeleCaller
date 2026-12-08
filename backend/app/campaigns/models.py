@@ -77,6 +77,9 @@ class CallAttempt(Base):
     job_id: Mapped[str] = mapped_column(ForeignKey("call_jobs.job_id"))
     campaign_id: Mapped[str | None] = mapped_column(String(32))
     outcome: Mapped[str | None] = mapped_column(String(32))
+    # Only outreach (first call and its retries) counts toward the attempt cap; callbacks
+    # the retailer asked for do not (owner decision, M7).
+    counts_toward_cap: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

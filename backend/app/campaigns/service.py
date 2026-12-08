@@ -60,6 +60,19 @@ def _day_start(clock: Clock) -> datetime:
 
 
 def attempts_for(session: Session, retailer_id: str) -> int:
+    """Outreach attempts counted against the cap (ADR-003). Callbacks are not counted."""
+    return (
+        session.scalar(
+            select(func.count())
+            .select_from(CallAttempt)
+            .where(CallAttempt.retailer_id == retailer_id, CallAttempt.counts_toward_cap.is_(True))
+        )
+        or 0
+    )
+
+
+def attempts_total(session: Session, retailer_id: str) -> int:
+    """Every attempt, for numbering. Unique per retailer."""
     return (
         session.scalar(
             select(func.count())

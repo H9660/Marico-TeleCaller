@@ -393,7 +393,7 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - Dial failures: only `DialerError` is treated as "did not connect" and retried after backoff. Any other exception from the dialer leaves the job `DIALING` and then `UNKNOWN`, so an unexpected error can never cause a second dial.
 - Follow-up tables do not hold foreign keys into campaign tables, because modules do not share tables. The campaigns service validates the IDs.
 - **Decisions for owner review:**
-  - Callbacks and retries count toward the three-attempt limit (ADR-003). That keeps the limit absolute, but a callback can use the last attempt.
+  - ~~Callbacks and retries count toward the three-attempt limit~~ **Resolved by owner:** only outreach (first call and retries) counts toward the cap; callbacks do not (ADR-003 amendment).
   - The once-a-day rule applies only to first outreach. Retries and callbacks are exempt, since they belong to a conversation already in progress.
 - **Not built in M7:** HTTP endpoints for campaigns and sessions (api_design §4, §6; the services exist and the HTTP wrappers come with the agent tools in M8 and the console in M14); provider webhook deduplication (M13); campaign metrics (M14). The worker runs against a simulated dialer (`scripts/run_worker.py`), so no real call is placed.
 - Tests: 92 for M7 across timing, eligibility, the campaign service, the worker on committed data (crash after claim, crash while dialing, retries and the attempt limit, the window, racing workers that must never double-dial) and follow-ups.

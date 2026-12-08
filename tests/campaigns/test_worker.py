@@ -231,3 +231,39 @@ def test_racing_workers_never_double_dial(committed, settings):
     for retailer in retailers_to_call:
         assert dialer.dials_for(retailer) == 1, retailer
     assert _count(committed, CallAttempt) == len(retailers_to_call)
+
+
+def test_a_callback_does_not_use_up_the_attempt_cap(committed, settings):
+    """Owner decision: only outreach counts toward the three-attempt cap. A callback the
+    retailer asked for still happens after three outreach attempts. R002's window is 17-19."""
+    from app.campaigns.models import CallJob
+    from app.campaigns.schemas import JobType
+
+    with committed() as session, session.begin():
+        dummy = campaigns.enqueue_job(
+            session, at(9), retailer_id="R002", job_type=JobType.INITIAL, not_before=at(9).now()
+        )
+        session.get(CallJob, dummy).status = "DONE"
+        for n in range(1, 4):
+            session.add(
+                CallAttempt(
+                    attempt_id=f"CALLATT_CAP{n}",
+                    retailer_id="R002",
+                    attempt_no=n,
+                    job_id=dummy,
+                    counts_toward_cap=True,
+                    started_at=at(9).now() - timedelta(days=n),
+                )
+            )
+        campaigns.enqueue_job(
+            session, at(18), retailer_id="R002", job_type=JobType.CALLBACK, not_before=at(18).now()
+        )
+    dialer = FakeDialer()
+    report = _tick(committed, settings, dialer, at(18, 5))
+    assert report.dialed == 1 and dialer.dials_for("R002") == 1
+    with committed() as session:
+        uncounted = session.scalars(
+            select(CallAttempt).where(CallAttempt.counts_toward_cap.is_(False))
+        ).all()
+        assert len(uncounted) == 1
+        assert campaigns.attempts_for(session, "R002") == 3

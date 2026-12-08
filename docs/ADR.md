@@ -120,6 +120,10 @@ identity contract should remain the same.
 
 For now we are keeping max call attempts at **3** or less if they fail.
 
+**Amendment (2026-12-08, owner decision, M7):** only outreach counts toward the cap: the
+first call and its retries. A callback the retailer asked for is not counted, so it can still
+happen after three outreach attempts. An unanswered callback is not retried automatically.
+
 ### Consequences
 
 **Positive** - Works for actual outbound telephony. - Avoids trusting
