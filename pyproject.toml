@@ -33,10 +33,10 @@ where = ["backend"]
 [tool.pytest.ini_options]
 pythonpath = ["backend"]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers -m \"not live\""
 markers = [
     "db: needs a reachable PostgreSQL test database (TEST_DATABASE_URL)",
-    "live: calls a real model provider; runs only when BRAIN is configured",
+    "live: calls a real model provider; excluded by default, run with: pytest -m live tests/live",
 ]
 
 [tool.coverage.run]

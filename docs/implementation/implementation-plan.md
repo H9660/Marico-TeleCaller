@@ -248,7 +248,7 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - **Adapters:** `OpenAICompatibleLLM` and `AnthropicLLM`, built on httpx with no SDKs, selected by `BRAIN=none|llm|slm` and `LLM_PROVIDER=gemini|openai|anthropic`.
 - **Runbook:** `docs/integrations/slm-kaggle.md` covers Kaggle and the Cloudflare tunnel, plus the small-model shortlist.
 - **Still open:**
-  - The live confirmation run with the owner's Gemini key (`pytest -m live tests/live`). It decides the model and confirms the tool-result round trip on Google's beta compatibility layer.
+  - ~~The live confirmation run with the owner's Gemini key.~~ Done on 2026-12-08: the round trip passes once Gemini's thought signatures are echoed back on tool calls (fix in `fix/s1-gemini-thought-signature`). Recommended model: `gemini-3.5-flash-lite` (about 2s a request). The larger Flash models took 6 to 25 seconds. Findings are in `docs/integrations/openai-compatible.md`.
   - The SLM choice, by measurement in M9.
   - Latency and cost benchmarks.
 - Gemini's native `generateContent` and Interactions APIs were not used: the official pages did not document the generateContent multi-turn tool exchange end to end.

@@ -25,7 +25,7 @@ interprets and talks (ADR-001).
 | M6 Recommendations and cross-sell | Done |
 | M7 Campaigns, call sessions, follow-ups | Done |
 | M8 Agent orchestrator, text channel | Done |
-| S1 Model adapters (Gemini/OpenAI/Anthropic/SLM, `BRAIN` switch) | Done; live check needs a key |
+| S1 Model adapters (Gemini/OpenAI/Anthropic/SLM, `BRAIN` switch) | Done; Gemini live round trip confirmed (`pytest -m live tests/live`) |
 | M9 onwards | Not started |
 
 ## Layout

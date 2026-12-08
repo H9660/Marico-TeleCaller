@@ -67,6 +67,25 @@ otherwise uses the status code alone.
   function calling, so the model is a setting and is chosen by the live test.
 - Note from Google's docs: temperature is ignored on Gemini 3.6+ and 4 models.
 
+#### Observed live (2026-12-08, `pytest -m live tests/live`, one key, from India)
+These are observations, not documented guarantees. Re-check them when the model changes.
+- **Confirmed:** the `tool_calls` response shape, and that `role:"tool"` messages with
+  `tool_call_id` are accepted. The round trip passes on `gemini-3.5-flash-lite` and
+  `gemini-3.1-flash-lite`.
+- **Thought signatures are required.** Each tool call in the response carries an extra field,
+  `extra_content: {"google": {"thought_signature": "<opaque string>"}}`. If the next request
+  does not send it back on the assistant's `tool_calls`, Gemini answers HTTP 400
+  ("Function call is missing a thought_signature in functionCall parts"). The adapter keeps
+  every tool-call field other than `id`/`type`/`function` in `ToolCall.provider_data` and
+  echoes it back unchanged. It never reads the field.
+- `gemini-2.5-flash` returns 404 ("no longer available to new users").
+- Latency of one short request (seconds, `reasoning_effort` default / `low`):
+  `gemini-3.5-flash-lite` 2.2 / 1.4; `gemini-3.1-flash-lite` 2.0, but the round trip
+  varied from 2.7s to over 20s; `gemini-3.6-flash` 6.0 / timeout; `gemini-3.8-flash`
+  timeout / 23.5; `gemini-3.5-flash` timeout / 503 "high demand". Only the flash-lite
+  models fit a voice turn budget, so the recommended setting is
+  `LLM_MODEL=gemini-3.5-flash-lite`. `reasoning_effort` is not sent by the adapter.
+
 ### vLLM (self-hosted small models)
 - Start with tool calling enabled (mandatory flag): `vllm serve <model>
   --enable-auto-tool-choice --tool-call-parser <parser> [--chat-template <file>]`.

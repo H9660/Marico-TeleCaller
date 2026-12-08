@@ -209,3 +209,49 @@ def test_timeout_and_transport_errors():
 def test_response_without_choices_is_an_error():
     with pytest.raises(LLMError):
         _llm(_reply({"unexpected": True})).next_step([Message("user", "x")], [])
+
+
+def test_provider_fields_on_a_tool_call_are_echoed_back_unchanged():
+    """Gemini requires its thought signature back on the next request (HTTP 400 otherwise,
+    observed live). The adapter keeps unknown call fields opaque and returns them verbatim."""
+    first = {
+        "choices": [
+            {
+                "message": {
+                    "tool_calls": [
+                        {
+                            "extra_content": {"google": {"thought_signature": "opaque-signature"}},
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {"name": "find_products", "arguments": '{"text": "x"}'},
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+    sent = {}
+
+    def handler(request):
+        body = json.loads(request.content)
+        if "messages" in body and len(body["messages"]) > 2:
+            sent["body"] = body
+            return httpx.Response(200, json={"choices": [{"message": {"content": "Ji."}}]})
+        return httpx.Response(200, json=first)
+
+    llm = _llm(handler)
+    step = llm.next_step([Message("user", "x")], [TOOL])
+    assert step.calls[0].provider_data == {
+        "extra_content": {"google": {"thought_signature": "opaque-signature"}}
+    }
+    llm.next_step(
+        [
+            Message("user", "x"),
+            Message("assistant", "", tool_calls=step.calls),
+            Message("tool", "{}", tool_call_id="call_1"),
+        ],
+        [TOOL],
+    )
+    echoed = sent["body"]["messages"][1]["tool_calls"][0]
+    assert echoed["extra_content"] == {"google": {"thought_signature": "opaque-signature"}}
+    assert echoed["id"] == "call_1" and echoed["function"]["name"] == "find_products"

@@ -846,6 +846,6 @@ open and are tracked in `docs/implementation/implementation-plan.md`
 - [ ] Sentiment thresholds (calm turns to step down, interruption rate) and lexicon coverage beyond Hindi/Hinglish/English (ADR-018).
 - [ ] Whether the STT provider exposes acoustic emotion signals (ADR-018; spike S2).
 - [x] Model strategy: provider-agnostic interface, whole-pipeline `BRAIN=llm|slm` switch (ADR-019).
-- [ ] Live confirmation of the Gemini compatibility layer's tool-result round trip (ADR-019; live smoke test).
+- [x] Live confirmation of the Gemini compatibility layer's tool-result round trip (ADR-019; confirmed 2026-12-08, needs thought signatures echoed back, see docs/integrations/openai-compatible.md).
 - [ ] SLM choice by measurement under `BRAIN=slm` (ADR-019; M9).
 

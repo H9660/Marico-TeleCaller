@@ -31,6 +31,9 @@ class ToolCall:
     id: str
     name: str
     arguments: dict[str, Any] = field(default_factory=dict)
+    # Provider fields on the call that must be sent back unchanged, never interpreted, e.g.
+    # Gemini's thought signature (observed live, docs/integrations/openai-compatible.md).
+    provider_data: dict[str, Any] = field(default_factory=dict, compare=False)
 
 
 @dataclass(frozen=True)

@@ -70,6 +70,7 @@ class OpenAICompatibleLLM:
                 "role": "assistant",
                 "tool_calls": [
                     {
+                        **call.provider_data,  # echoed back exactly as the provider sent it
                         "id": call.id,
                         "type": "function",
                         "function": {
@@ -124,6 +125,9 @@ class OpenAICompatibleLLM:
                         id=call.get("id") or f"call_{index}",
                         name=(call.get("function") or {}).get("name", ""),
                         arguments=parse_arguments((call.get("function") or {}).get("arguments")),
+                        provider_data={
+                            k: v for k, v in call.items() if k not in ("id", "type", "function")
+                        },
                     )
                     for index, call in enumerate(calls)
                 )
