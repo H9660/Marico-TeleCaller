@@ -55,8 +55,14 @@ regression gate is green.
    or delete a test to get green. If a criterion can't be met as written, stop and flag it.
 7. **Docs:** update the README status table and the plan, recording any deviation
    explicitly. Write an ADR for any new architectural decision.
-8. **Commit** using the convention below, then report the results (test count, criteria
-   met, deviations). Only then start the next milestone.
+8. **Commit** using the convention below.
+9. **Push and check CI:** push the milestone branch. The GitHub Actions `CI` workflow
+   (`.github/workflows/ci.yml`) runs the same gate on Linux with Postgres, plus a Docker
+   build, and must be green.
+10. **Merge into `main`**, keeping history linear: fast-forward locally and push, or use
+    GitHub's "Rebase and merge". Tag the milestone (`git tag -a m<n>`), push the tag,
+    delete the branch, and report the results (test count, criteria met, deviations).
+    Only then start the next milestone, on a new branch from the updated `main`.
 
 ## Commit convention
 
@@ -74,8 +80,19 @@ Tests: <N> passed (REQUIRE_DB=1), ruff clean[, docker healthz ok]
 
 - For work outside a milestone, use a type prefix: `docs: ...`, `fix(M<n>): ...`,
   `test(M<n>): ...`, `chore: ...`. Same body sections, where they apply.
-- Work on a feature branch (currently `feat/foundation`). Never commit straight to
-  `main`, and don't push unless asked.
+## Branching
+
+- **One short-lived branch per milestone**, taken from the latest `main`:
+  `feat/m<n>-<topic>` (e.g. `feat/m4-quantities`). For other work, use `fix/...`,
+  `chore/...` or `docs/...`.
+- **Merge into `main` after every milestone**, never in one batch at the end. `main` is
+  always gated, green and demoable, and each milestone is regression-tested on top of
+  everything already merged.
+- **Never commit straight to `main`.** Merge only after the local gate and CI are green.
+- **Final end-to-end testing runs on `main`**: the scenario suite with the real model
+  (M9), voice (M11) and the demo rehearsal (M15).
+- Pushing milestone branches and `main` (with tags) is part of the workflow. Force-push
+  only a personal, unmerged branch, and never `main`.
 
 ## Commands
 
