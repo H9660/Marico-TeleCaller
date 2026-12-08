@@ -15,6 +15,8 @@ class IdPrefix(StrEnum):
     CONFIRMATION = "CONF"
     ORDER = "ORD"
     CALLBACK = "CB"
+    CALL_JOB = "JOB"
+    INSIGHT = "INS"
     ESCALATION = "ESC"
     CORRELATION = "TRACE"
 

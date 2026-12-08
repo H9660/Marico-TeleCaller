@@ -23,7 +23,8 @@ interprets and talks (ADR-001).
 | M4 Quantity and unit resolution | Done |
 | M5 Order state machine and submission | Done |
 | M6 Recommendations and cross-sell | Done |
-| M7 onwards | Not started |
+| M7 Campaigns, call sessions, follow-ups | Done |
+| M8 onwards | Not started |
 
 ## Layout
 
@@ -35,6 +36,8 @@ backend/app/
   retailers/       retailer context bundle           (Retailer_Master, _Preferences, Purchase_History)
   inventory/       stock checks vs mapped distributor (Distributor_Inventory)
   recommendations/ cross-sell mapping (cross_sell_map.json)
+  campaigns/       call jobs (durable queue), worker, eligibility, calling-window timing, sessions
+  followups/       callbacks, escalations, market insights, do-not-call
   orders/          draft lifecycle (state.py), validation, confirmation, idempotent submission, OMS adapter
   units/           spoken quantities: numerals.json lexicon, parser, resolver, line interpreter
   language/        workbook language name -> code

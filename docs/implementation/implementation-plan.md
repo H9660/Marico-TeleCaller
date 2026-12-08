@@ -382,6 +382,22 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - A callback "after 5 PM" resolves to a concrete IST datetime and appears as a scheduled job.
 - All tests use a frozen clock.
 
+**As built (M7):**
+- Job lifecycle is `QUEUED → CLAIMED → DIALING → DONE`, plus `CANCELLED` and `UNKNOWN`. The attempt is recorded **before** the call is placed. A worker that dies while `CLAIMED` has its job requeued, since nothing was dialed. A worker that dies while `DIALING` leaves the job `UNKNOWN` for an operator. It is **never re-dialed automatically**, because the provider may already have rung the retailer.
+- Claims are serialised across workers with a short advisory lock, so the per-campaign concurrency limit counts exactly. This suits one database, not a sharded queue. Each step commits on its own.
+- Do-not-call and the attempt limit are checked again at claim time and again at dial time. The attempt number is assigned under a per-retailer advisory lock, backed by a unique constraint.
+- Calling window: the retailer's window applies to each call. The operator override (`window_override`) bypasses it and never bypasses DND. A call outside the window is deferred to the next opening; it does not fail.
+- The campaign's own window is a hard limit: after it closes, pending calls are cancelled (`CAMPAIGN_WINDOW_CLOSED`).
+- Callbacks: `after 17:00` resolves to 17:00 today, or the next window opening if that has passed. An exact time must be in the future and inside the window, else the agent asks again (`CALLBACK_OUTSIDE_WINDOW`, with the window in the response).
+- Priority: retailers who are due by their purchase frequency are called first, then by highest overdue ratio.
+- Dial failures: only `DialerError` is treated as "did not connect" and retried after backoff. Any other exception from the dialer leaves the job `DIALING` and then `UNKNOWN`, so an unexpected error can never cause a second dial.
+- Follow-up tables do not hold foreign keys into campaign tables, because modules do not share tables. The campaigns service validates the IDs.
+- **Decisions for owner review:**
+  - Callbacks and retries count toward the three-attempt limit (ADR-003). That keeps the limit absolute, but a callback can use the last attempt.
+  - The once-a-day rule applies only to first outreach. Retries and callbacks are exempt, since they belong to a conversation already in progress.
+- **Not built in M7:** HTTP endpoints for campaigns and sessions (api_design §4, §6; the services exist and the HTTP wrappers come with the agent tools in M8 and the console in M14); provider webhook deduplication (M13); campaign metrics (M14). The worker runs against a simulated dialer (`scripts/run_worker.py`), so no real call is placed.
+- Tests: 92 for M7 across timing, eligibility, the campaign service, the worker on committed data (crash after claim, crash while dialing, retries and the attempt limit, the window, racing workers that must never double-dial) and follow-ups.
+
 ### M8 — Agent orchestrator, text channel (L) — ADR-001/002
 
 **Scope:**

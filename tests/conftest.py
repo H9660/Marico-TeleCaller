@@ -124,3 +124,45 @@ def count_queries(db_session):
             event.remove(connection, "before_cursor_execute", _on_execute)
 
     return _counting
+
+
+# --- shared campaign fixtures (committed data for worker tests) --------------------------
+
+
+@pytest.fixture
+def settings():
+    from datetime import timedelta
+
+    from app.campaigns.config import CampaignSettings
+
+    return CampaignSettings(
+        max_attempts=3, retry_backoff=timedelta(hours=2), lease=timedelta(minutes=5), claim_batch=10
+    )
+
+
+@pytest.fixture
+def committed(db_engine):
+    """Session factory over COMMITTED data. Afterwards: campaign rows removed, workbook reloaded."""
+    from sqlalchemy import text
+
+    from app.core.db import make_session_factory
+    from app.ingestion.service import ingest_workbook
+
+    factory = make_session_factory(db_engine)
+    yield factory
+    with db_engine.begin() as conn:
+        for table in (
+            "callbacks",
+            "escalations",
+            "market_insights",
+            "call_sessions",
+            "call_attempts",
+            "call_jobs",
+            "campaigns",
+        ):
+            conn.execute(text(f"DELETE FROM {table}"))
+        conn.execute(text("DELETE FROM orders"))
+        conn.execute(text("DELETE FROM order_confirmations"))
+        conn.execute(text("DELETE FROM order_drafts"))
+    with factory() as session, session.begin():
+        ingest_workbook(session, WORKBOOK_PATH)

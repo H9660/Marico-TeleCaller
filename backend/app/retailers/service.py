@@ -99,3 +99,12 @@ def get_retailer_context(session: Session, retailer_id: str, clock: Clock) -> Re
         ],
         as_of=today,
     )
+
+
+def set_do_not_call(session: Session, retailer_id: str) -> None:
+    """Record the retailer's request not to be called again (CS16). Never reverted here."""
+    pref = session.get(RetailerPreference, retailer_id)
+    if pref is None:
+        raise _not_found(retailer_id)
+    pref.do_not_call = True
+    session.flush()

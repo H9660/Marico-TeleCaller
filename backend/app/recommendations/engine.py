@@ -67,13 +67,19 @@ def _cycle_days(history: PurchaseSummary, config: RecommendationConfig) -> Decim
     )
 
 
-def _due(history: PurchaseSummary, config: RecommendationConfig) -> tuple[Decimal, Decimal] | None:
-    """(cycle days, due ratio) if the product is due, else None."""
+def overdue_ratio(history: PurchaseSummary, config: RecommendationConfig) -> Decimal | None:
+    """Days since the last order divided by the expected cycle; None if it cannot be judged."""
     if history.last_order_quantity_units <= 0 or history.days_since_last_order < 0:
         return None
-    cycle = _cycle_days(history, config)
-    ratio = Decimal(history.days_since_last_order) / cycle
-    return (cycle, ratio) if ratio >= config.due_ratio_threshold else None
+    return Decimal(history.days_since_last_order) / _cycle_days(history, config)
+
+
+def _due(history: PurchaseSummary, config: RecommendationConfig) -> tuple[Decimal, Decimal] | None:
+    """(cycle days, due ratio) if the product is due, else None."""
+    ratio = overdue_ratio(history, config)
+    if ratio is None or ratio < config.due_ratio_threshold:
+        return None
+    return _cycle_days(history, config), ratio
 
 
 def _replenishment(inp: EngineInput) -> list[Recommendation]:
