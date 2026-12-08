@@ -1,0 +1,133 @@
+{
+  "version": 2,
+  "source": "Retailer_Preferences.Cross_Sell_Opportunity plus catalogue basket logic",
+  "status": "Assumption for owner review. Only SKUs in stock at the retailer's mapped distributor may be suggested (ADR-008); at most one suggestion per call (plan A-7); never suggest a SKU the retailer already buys or has in the current order.",
+  "opportunities": {
+    "No clear opportunity": {
+      "type": "NONE",
+      "sku_ids": []
+    },
+    "Parachute 200 ml to 500 ml trade-up": {
+      "type": "UPSELL",
+      "from_sku_ids": ["P002"],
+      "sku_ids": ["P001"]
+    },
+    "Saffola Gold replenishment": {
+      "type": "REPLENISHMENT",
+      "sku_ids": ["P006", "P007"]
+    },
+    "Livon / Set Wet personal care cross-sell": {
+      "type": "CROSS_SELL",
+      "sku_ids": ["P012", "P013", "P014", "P015"]
+    },
+    "Saffola Oats cross-sell": {
+      "type": "CROSS_SELL",
+      "sku_ids": ["P009", "P010"]
+    }
+  },
+  "basket_rules": [
+    {
+      "id": "HEALTHY_COOKING_TO_OATS",
+      "type": "CROSS_SELL",
+      "trigger_sku_ids": ["P006", "P007", "P008"],
+      "sku_ids": ["P009", "P011"],
+      "reason": "Shoppers who pick a heart-healthy Saffola oil are the same ones who buy Saffola Oats."
+    },
+    {
+      "id": "OATS_BREAKFAST_TOPPINGS",
+      "type": "CROSS_SELL",
+      "trigger_sku_ids": ["P009", "P010", "P011"],
+      "sku_ids": ["P019", "P020"],
+      "reason": "Oats buyers often add honey or peanut butter to their breakfast."
+    },
+    {
+      "id": "OATS_MASALA_SACHET_TRIAL",
+      "type": "CROSS_SELL",
+      "trigger_sku_ids": ["P009", "P010"],
+      "sku_ids": ["P011"],
+      "reason": "A low-price Masala Oats sachet lets existing oats shoppers try a new flavour."
+    },
+    {
+      "id": "COCONUT_OIL_TO_VALUE_ADDED_HAIR_OIL",
+      "type": "CROSS_SELL",
+      "trigger_sku_ids": ["P001", "P002", "P003"],
+      "sku_ids": ["P004", "P005"],
+      "reason": "Parachute coconut-oil shoppers are the natural audience for the Jasmine and Aloe Vera variants."
+    },
+    {
+      "id": "HAIR_OIL_TO_HAIR_STYLING",
+      "type": "CROSS_SELL",
+      "trigger_sku_ids": ["P001", "P002", "P003", "P004", "P005", "P017", "P018"],
+      "sku_ids": ["P012", "P013", "P016"],
+      "reason": "Hair-oil buyers also look for serum and hair cream for daily styling."
+    },
+    {
+      "id": "HAIR_GEL_TO_DEODORANT",
+      "type": "CROSS_SELL",
+      "trigger_sku_ids": ["P014"],
+      "sku_ids": ["P015"],
+      "reason": "Set Wet gel and deodorant sell to the same young male shoppers."
+    },
+    {
+      "id": "DEODORANT_TO_HAIR_GEL",
+      "type": "CROSS_SELL",
+      "trigger_sku_ids": ["P015"],
+      "sku_ids": ["P014"],
+      "reason": "Set Wet deodorant and gel sell to the same young male shoppers."
+    },
+    {
+      "id": "SAFFOLA_GOLD_1L_TO_5L",
+      "type": "UPSELL",
+      "trigger_sku_ids": ["P006"],
+      "sku_ids": ["P007"],
+      "eligible_segments": ["High", "Medium"],
+      "reason": "The 5-litre pack suits fast-moving stores and means fewer reorders."
+    },
+    {
+      "id": "PARACHUTE_500ML_TO_1L",
+      "type": "UPSELL",
+      "trigger_sku_ids": ["P001"],
+      "sku_ids": ["P003"],
+      "eligible_segments": ["High", "Medium"],
+      "reason": "The 1-litre pack is better value for regular coconut-oil buyers."
+    },
+    {
+      "id": "SAFFOLA_OATS_500G_TO_1KG",
+      "type": "UPSELL",
+      "trigger_sku_ids": ["P009"],
+      "sku_ids": ["P010"],
+      "reason": "The 1 kg pack is better value for households that eat oats daily."
+    },
+    {
+      "id": "NIHAR_200ML_TO_500ML",
+      "type": "UPSELL",
+      "trigger_sku_ids": ["P017"],
+      "sku_ids": ["P018"],
+      "reason": "The 500 ml Nihar pack is better value for regular buyers."
+    },
+    {
+      "id": "LIVON_50ML_TO_100ML",
+      "type": "UPSELL",
+      "trigger_sku_ids": ["P013"],
+      "sku_ids": ["P012"],
+      "reason": "The 100 ml Livon serum lasts longer for repeat buyers."
+    }
+  ],
+  "substitutes": [
+    {
+      "id": "COCONUT_OIL_200ML",
+      "sku_ids": ["P002", "P017"],
+      "reason": "Both are 200 ml coconut oils for the same shopper."
+    },
+    {
+      "id": "COCONUT_OIL_500ML",
+      "sku_ids": ["P001", "P018"],
+      "reason": "Both are 500 ml coconut oils for the same shopper."
+    },
+    {
+      "id": "SAFFOLA_EDIBLE_OIL_1L",
+      "sku_ids": ["P006", "P008"],
+      "reason": "Both are 1-litre Saffola edible oils."
+    }
+  ]
+}

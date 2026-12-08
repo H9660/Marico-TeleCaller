@@ -1,0 +1,97 @@
+# Marico AI General Trade Telecalling Agent
+
+A prototype outbound voice agent for General Trade retailers. It identifies the retailer,
+talks in their language, recommends products from purchase history, captures and validates
+an order against distributor stock, reads it back for explicit confirmation, and produces a
+structured order record.
+
+It is a **modular monolith**: one Python/FastAPI app and PostgreSQL (ADR-010/011). Business
+truth (identity, inventory, orders, confirmation) lives in backend modules; the LLM only
+interprets and talks (ADR-001).
+
+- Requirements, architecture, API design, ADRs: [`docs/`](docs/)
+- Delivery plan and status: [`docs/implementation/implementation-plan.md`](docs/implementation/implementation-plan.md)
+- Synthetic data (ground truth): [`docs/Marico_Synthetic_Data.xlsx`](docs/Marico_Synthetic_Data.xlsx)
+
+## Status
+
+| Milestone | State |
+|---|---|
+| M1 Project skeleton | Done |
+| M2 Schema and workbook ingestion | Done |
+| M3 onwards | Not started |
+
+## Layout
+
+```
+backend/app/
+  core/            config, clock, IDs, errors, JSON logging, correlation IDs, DB
+  api/             HTTP routers (health so far)
+  catalogue/       products                          (Product_Master)
+  retailers/       retailers, preferences, history   (Retailer_Master, _Preferences, Purchase_History)
+  inventory/       distributor stock                 (Distributor_Inventory)
+  recommendations/ cross-sell mapping (cross_sell_map.json)
+  language/        workbook language name -> code
+  ingestion/       workbook parsing, data-quality report, loader
+  scenarios/       test-scenario catalogue: workbook CS01-CS19 + project EX scenarios
+backend/migrations/  Alembic migrations
+scripts/             load_workbook.py, db-init SQL
+tests/               pytest suite
+```
+
+Each module owns its tables. Cross-module references (e.g. `sku_id` in purchase history)
+carry no database foreign key; their integrity is enforced by the ingestion data-quality
+report, which refuses to load data with errors.
+
+## Run locally
+
+Prerequisites: Python 3.12, Docker Desktop.
+
+```bash
+# 1. Database (also creates the marico_test database on first start)
+docker compose up -d db
+
+# 2. Python environment
+py -3.12 -m venv .venv
+.venv/Scripts/python -m pip install -e ".[dev]"      # Windows; use .venv/bin/python elsewhere
+cp .env.example .env
+
+# 3. Schema and data
+cd backend && ../.venv/Scripts/python -m alembic upgrade head && cd ..
+.venv/Scripts/python scripts/load_workbook.py           # prints the data-quality report
+
+# 4. API
+cd backend && ../.venv/Scripts/python -m uvicorn app.asgi:app --reload
+curl localhost:8000/healthz
+```
+
+Or run the API and database together: `docker compose up -d --build` (migrations run on
+start; load the workbook from the host with step 3).
+
+`scripts/load_workbook.py --check-only` prints the report without touching the database.
+Reloading the workbook is idempotent and resets distributor stock to the snapshot.
+
+## Tests
+
+```bash
+docker compose up -d db
+REQUIRE_DB=1 .venv/Scripts/python -m pytest          # fail (not skip) if the DB is down
+.venv/Scripts/python -m pytest --cov                 # with coverage
+.venv/Scripts/python -m ruff check . && .venv/Scripts/python -m ruff format --check .
+```
+
+Database tests use the separate `marico_test` database (`TEST_DATABASE_URL`), rebuilt from
+the migrations each run; each test rolls back its own changes. Time-dependent tests pin the
+clock; at runtime the app uses the current date (plan D-4).
+
+### Windows: "An Application Control policy has blocked this file"
+
+On Windows with Smart App Control enabled, SQLAlchemy's compiled extensions are blocked.
+Install SQLAlchemy in pure-Python mode instead (same behaviour, slightly slower):
+
+```bash
+DISABLE_SQLALCHEMY_CEXT=1 .venv/Scripts/python -m pip install --force-reinstall --no-deps --no-binary sqlalchemy "sqlalchemy>=2.0.30"
+```
+
+Coverage's C tracer is blocked the same way and falls back automatically. The Docker image
+is unaffected.

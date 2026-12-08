@@ -1,0 +1,96 @@
+"""Shared fixtures.
+
+Database tests use TEST_DATABASE_URL (a separate `marico_test` database). The schema is
+rebuilt from Alembic migrations once per test session, so migrations are exercised too.
+If the database is unreachable, `db` tests are skipped, unless REQUIRE_DB=1 (CI), in
+which case they fail.
+"""
+
+import os
+from collections.abc import Iterator
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
+
+from app.core.clock import FixedClock
+from app.core.config import Settings
+from app.core.db import database_is_reachable, make_engine, make_session_factory
+from app.main import create_app
+
+ROOT = Path(__file__).resolve().parents[1]
+TEST_DATABASE_URL = os.environ.get(
+    "TEST_DATABASE_URL", "postgresql+psycopg://marico:marico@localhost:5432/marico_test"
+)
+# Pinned date for deterministic tests (plan A-10); matches the workbook snapshot date.
+PINNED_NOW = datetime(2026, 11, 20, 11, 0, 0)
+
+
+def run_migrations(engine: Engine) -> None:
+    cfg = Config(str(ROOT / "backend" / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "backend" / "migrations"))
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
+
+
+@pytest.fixture(scope="session")
+def test_settings() -> Settings:
+    return Settings(app_env="test", database_url=TEST_DATABASE_URL, log_level="WARNING")
+
+
+@pytest.fixture
+def fixed_clock() -> FixedClock:
+    return FixedClock(PINNED_NOW)
+
+
+@pytest.fixture(scope="session")
+def db_engine(test_settings: Settings) -> Iterator[Engine]:
+    engine = make_engine(test_settings.database_url)
+    if not database_is_reachable(engine):
+        engine.dispose()
+        message = f"test database unreachable at {TEST_DATABASE_URL}; run `docker compose up -d db`"
+        if os.environ.get("REQUIRE_DB") == "1":
+            pytest.fail(message)
+        pytest.skip(message)
+    run_migrations(engine)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def db_session(db_engine: Engine) -> Iterator[Session]:
+    """A session whose work is rolled back after each test."""
+    connection = db_engine.connect()
+    transaction = connection.begin()
+    session = make_session_factory(connection)(join_transaction_mode="create_savepoint")
+    try:
+        yield session
+    finally:
+        session.close()
+        transaction.rollback()
+        connection.close()
+
+
+@pytest.fixture
+def client(test_settings: Settings, fixed_clock: FixedClock) -> Iterator[TestClient]:
+    """App client that does not require a database."""
+    app = create_app(test_settings, clock=fixed_clock)
+    with TestClient(app, raise_server_exceptions=False) as c:
+        yield c
+
+
+@pytest.fixture
+def db_client(
+    test_settings: Settings, fixed_clock: FixedClock, db_engine: Engine
+) -> Iterator[TestClient]:
+    app = create_app(test_settings, clock=fixed_clock, engine=db_engine)
+    with TestClient(app, raise_server_exceptions=False) as c:
+        yield c

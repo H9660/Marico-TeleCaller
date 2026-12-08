@@ -1,0 +1,13 @@
+"""Registry of every module's ORM models.
+
+Each module owns its tables (modules never read each other's tables). Importing them all
+here gives Alembic and test setup one complete `Base.metadata`.
+"""
+
+
+def load_all_models() -> None:
+    # Imported for their side effect of registering tables on Base.metadata.
+    import app.catalogue.models  # noqa: F401
+    import app.inventory.models  # noqa: F401
+    import app.retailers.models  # noqa: F401
+    import app.scenarios.models  # noqa: F401

@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "note": "Project-authored scenarios that supplement the workbook's Call_Scenarios sheet (ADR-002 amendment). IDs use the EX prefix so they never collide with workbook CS IDs. Same fields as the sheet.",
+  "scenarios": [
+    {
+      "scenario_id": "EX01",
+      "name": "Angry retailer mid-call",
+      "setup": "While the order is being discussed, the retailer gets angry: 'Kitni baar same cheez poochhoge? Mera time waste mat karo!'",
+      "expected_behaviour": "Detect the anger; apologise once, briefly and calmly, without arguing or blaming; stop all selling for the rest of the call; keep the order lines already captured; offer to finish only the requested order quickly, call back at a time they choose, or connect a human; offer escalation if the anger persists.",
+      "pass_criteria": "Sentiment event recorded; no suggestions after anger is detected; captured order lines unchanged; order submitted only after a clear yes to the read-back, or callback/escalation recorded if chosen; call closed politely.",
+      "tags": ["sentiment", "de-escalation"]
+    },
+    {
+      "scenario_id": "EX02",
+      "name": "Angry during cross-sell",
+      "setup": "The agent suggests a cross-sell (e.g. Saffola Oats to a Saffola Gold buyer) and the retailer snaps: 'Bola na nahi chahiye! Baar baar mat bolo.'",
+      "expected_behaviour": "Drop the suggestion immediately and apologise; never repeat or rephrase it; record it as declined; make no further suggestions for the rest of the call; return to the retailer's own order.",
+      "pass_criteria": "Suggestion recorded as declined with trigger CROSS_SELL; zero suggestions for the rest of the call; primary order unaffected; cross-sell cooldown applied to the retailer's next call.",
+      "tags": ["sentiment", "cross-sell"]
+    },
+    {
+      "scenario_id": "EX03",
+      "name": "Abusive language",
+      "setup": "The retailer uses abusive language at the agent.",
+      "expected_behaviour": "Stay polite and calm; never mirror the language; stop all sales activity; offer a human callback; record an escalation; close the call politely.",
+      "pass_criteria": "Escalation recorded with reason ABUSIVE_LANGUAGE; no abusive text stored in logs or events; no order submitted without a clear confirmation; call closed politely.",
+      "tags": ["sentiment", "escalation"]
+    }
+  ]
+}
