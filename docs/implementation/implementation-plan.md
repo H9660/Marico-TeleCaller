@@ -493,12 +493,8 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 
     No tool was added, so the tool count stays at 18.
   - **The order ID on `end_call` is the backend's.** Before, the model had to copy it from the submit result, and a wrong or invented ID would have reached the call record. Codes `NO_ORDER_SUBMITTED` and `UNKNOWN_ORDER`.
-- **Finding for the owner (not changed): an angry retailer cannot finish quickly.** A confirmation needs a CALM level (ADR-018), and the level steps down one level per 2 calm turns. So after ANGRY, 4 calm turns pass before a "haan, bhej do" counts. EX01's "offer to finish only the requested order quickly" therefore ends in a callback in tier 1. Options:
-  - (a) keep the rule;
-  - (b) accept a confirmation at IRRITATED once the apology was given;
-  - (c) step down faster after a calm read-back.
-
-  An ADR-018 amendment is needed for (b) or (c).
+- **An angry retailer cannot finish quickly (owner decision 2026-12-08: keep the rule).** A confirmation needs a CALM level (ADR-018), and the level steps down one level per 2 calm turns. So after ANGRY, 4 calm turns pass before a "haan, bhej do" counts. EX01's "offer to finish only the requested order quickly" therefore ends in a callback, and the EX01 fixture expects that. The alternatives were rejected: accepting a confirmation at IRRITATED once the apology was given, or stepping down faster after a calm read-back. ADR-018 is unchanged.
+- **Merged before the tier-2 baseline (owner decision 2026-12-08).** M9 went into `main` with tier 1 green; the tier-2 baseline and the pass-rate target follow once the Gemini balance is topped up.
 - **Deviation:** the language switch (CS05, SP01) is checked on order state only; language handling arrives with M10.
 
 ### M10 — Language manager (M) — ADR-015
