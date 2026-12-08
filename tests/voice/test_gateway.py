@@ -1,10 +1,12 @@
-"""M11: the Voice Gateway with fake transport, STT and TTS (no network, no database).
+"""M11: the Voice Gateway with fake STT and TTS, against both transports (no database).
 
-Playback runs in real time on short synthetic audio, so what was heard is measured, not
-assumed.
+The suite runs twice (plan M11 acceptance): over FakeTransport, and over BrowserTransport with
+a real WebRTC peer (`kind="browser"`, needs Pipecat: Linux, Docker or CI). Playback runs in
+real time on short synthetic audio, so what was heard is measured, not assumed.
 """
 
 import asyncio
+import os
 
 import pytest
 
@@ -55,8 +57,30 @@ class ScriptedConversation:
         self.interruptions.append((turn_no, heard_text))
 
 
+@pytest.fixture(params=["fake", "browser"])
+def kind(request) -> str:
+    if request.param == "browser":
+        try:
+            import pipecat.transports.smallwebrtc.transport  # noqa: F401
+        except ImportError:
+            if os.environ.get("REQUIRE_VOICE"):
+                pytest.fail("REQUIRE_VOICE is set but Pipecat cannot be imported")
+            pytest.skip("Pipecat not installed (pip install .[voice]; not on Windows)")
+    return request.param
+
+
+def new_transport(kind: str = "fake"):
+    if kind == "browser":
+        from tests.voice.browser_harness import BrowserHarness
+
+        return BrowserHarness()
+    return FakeTransport()
+
+
 def run(session: VoiceSession, script) -> None:
     async def main():
+        if hasattr(session.transport, "start"):  # a real WebRTC call to set up first
+            await session.transport.start()
         runner = asyncio.create_task(session.run())
         await script()
         await asyncio.wait_for(runner, timeout=10)
@@ -72,8 +96,8 @@ async def until(condition, timeout=5.0):
     raise AssertionError("condition not reached")
 
 
-def make(replies, transcripts=(), seconds_per_char=0.004, **conversation_options):
-    transport = FakeTransport()
+def make(kind, replies, transcripts=(), seconds_per_char=0.004, **conversation_options):
+    transport = new_transport(kind)
     stt = FakeSTT(list(transcripts))
     tts = FakeTTS(seconds_per_char=seconds_per_char)
     conversation = ScriptedConversation(replies, **conversation_options)
@@ -96,8 +120,9 @@ def test_sentences_are_split_at_sentence_ends_and_tiny_pieces_merged():
     assert split_sentences("Ok") == ["Ok"]
 
 
-def test_a_greeting_and_a_reply_are_spoken_in_full_and_timed():
+def test_a_greeting_and_a_reply_are_spoken_in_full_and_timed(kind):
     session, transport, stt, tts, conversation = make(
+        kind,
         ["Namaste ji, main Marico se bol rahi hoon.", "Ji, Parachute 500 ml mil jayega."],
         transcripts=["Parachute chahiye"],
     )
@@ -126,7 +151,7 @@ def test_a_greeting_and_a_reply_are_spoken_in_full_and_timed():
     assert transport.closed and stt.streams[0].closed
 
 
-def test_barge_in_clears_playback_and_only_fully_played_sentences_count_as_heard():
+def test_barge_in_clears_playback_and_only_fully_played_sentences_count_as_heard(kind):
     """ADR-013: a sentence cut off part-way is not heard; the later ones never played."""
     long_reply = (
         "Aapka order: Parachute 500 ml, das piece. "
@@ -135,6 +160,7 @@ def test_barge_in_clears_playback_and_only_fully_played_sentences_count_as_heard
     )
     per_char = 0.012  # the second sentence plays for ~0.4 s, well over the detection delay
     session, transport, stt, tts, conversation = make(
+        kind,
         ["Namaste ji.", long_reply, "Ji, boliye."],
         transcripts=["Ek minute", "Haan"],
         seconds_per_char=per_char,
@@ -165,8 +191,9 @@ def test_barge_in_clears_playback_and_only_fully_played_sentences_count_as_heard
     assert played_of_reply < full  # the rest was dropped, not played
 
 
-def test_speech_while_the_reply_is_prepared_means_none_of_it_is_spoken():
+def test_speech_while_the_reply_is_prepared_means_none_of_it_is_spoken(kind):
     session, transport, stt, tts, conversation = make(
+        kind,
         ["Namaste ji.", "Yeh jawab kabhi nahi bola jayega.", "Ji, boliye."],
         transcripts=["Parachute", "Ruko"],
         delay=0.4,
@@ -188,8 +215,9 @@ def test_speech_while_the_reply_is_prepared_means_none_of_it_is_spoken():
     assert conversation.utterances == ["Parachute", "Ruko"]
 
 
-def test_a_new_language_reaches_the_speech_recogniser_and_the_voice():
+def test_a_new_language_reaches_the_speech_recogniser_and_the_voice(kind):
     session, transport, stt, tts, conversation = make(
+        kind,
         ["Namaste ji.", "Sure, let us speak in English."],
         transcripts=["English please"],
         languages=["Hindi", "English"],
@@ -206,9 +234,9 @@ def test_a_new_language_reaches_the_speech_recogniser_and_the_voice():
     assert [s.language for s in tts.streams] == ["Hindi", "English"]
 
 
-def test_the_agent_ending_the_call_closes_the_session_after_playback():
+def test_the_agent_ending_the_call_closes_the_session_after_playback(kind):
     session, transport, stt, tts, conversation = make(
-        ["Namaste ji.", "Dhanyavaad, namaste."], transcripts=["Bas itna hi"], end_on=2
+        kind, ["Namaste ji.", "Dhanyavaad, namaste."], transcripts=["Bas itna hi"], end_on=2
     )
 
     async def script():
@@ -219,9 +247,9 @@ def test_the_agent_ending_the_call_closes_the_session_after_playback():
     assert transport.closed and session.timings[-1].sentences_heard == 1
 
 
-def test_hanging_up_mid_reply_marks_it_unheard():
+def test_hanging_up_mid_reply_marks_it_unheard(kind):
     session, transport, stt, tts, conversation = make(
-        ["Namaste ji, main Marico ki taraf se bol rahi hoon, aaj ka order lena tha."]
+        kind, ["Namaste ji, main Marico ki taraf se bol rahi hoon, aaj ka order lena tha."]
     )
 
     async def script():

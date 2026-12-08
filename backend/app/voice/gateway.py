@@ -312,7 +312,12 @@ class VoiceSession:
         receiver.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await receiver
-        total = sum(speaking.audio_s)
+        padding = 0.0
+        if not speaking.interrupted:
+            padding = await self.transport.flush()
+        # The reply is over when the speech and the padding that completes its last chunk have
+        # all been played, so the turn is never recorded while audio is still playing.
+        total = sum(speaking.audio_s) + padding
         while not speaking.interrupted:  # wait until the retailer has heard it all
             if self.transport.played_seconds() - speaking.played_from >= total - 0.001:
                 break

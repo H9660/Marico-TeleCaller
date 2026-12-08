@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Marico agent: voice call</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; }
+  button { margin: 0.25rem 0.25rem 0.25rem 0; padding: 0.5rem 0.9rem; }
+  pre { background: #f4f4f4; padding: 0.75rem; white-space: pre-wrap; max-height: 28rem; overflow: auto; }
+  .muted { color: #666; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<h1>Voice call (browser, WebRTC)</h1>
+<p class="muted">Synthetic data only. Uses your microphone; speak Hindi or English. The agent's
+order state is the backend's, shown below.</p>
+<p>
+  Call session ID: <input id="session" size="32" placeholder="SESSION_...">
+  <button id="call">Start call</button>
+  <button id="hangup" disabled>Hang up</button>
+</p>
+<p id="status" class="muted">Not connected.</p>
+<audio id="remote" autoplay></audio>
+<h3>Live state</h3>
+<pre id="state">(start a call)</pre>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let pc, dc, pinger, poller, mic;
+
+async function startCall() {
+  const id = $("session").value.trim();
+  if (!id) return;
+  $("call").disabled = true;
+  const ice = await (await fetch("/api/v1/voice/ice")).json();
+  pc = new RTCPeerConnection({ iceServers: ice.iceServers,
+    iceTransportPolicy: ice.relayOnly ? "relay" : "all" });
+  mic = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  pc.addTransceiver(mic.getAudioTracks()[0], { direction: "sendrecv" });  // audio first
+  dc = pc.createDataChannel("app");
+  pc.ontrack = (e) => { $("remote").srcObject = e.streams[0] || new MediaStream([e.track]); };
+  pc.onconnectionstatechange = () => { $("status").textContent = "Connection: " + pc.connectionState; };
+  dc.onopen = () => { pinger = setInterval(() => dc.readyState === "open" && dc.send("ping: " + Date.now()), 1000); };
+
+  await pc.setLocalDescription(await pc.createOffer());
+  await Promise.race([
+    new Promise((r) => { if (pc.iceGatheringState === "complete") r();
+      pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && r(); }),
+    new Promise((r) => setTimeout(r, 2000)),
+  ]);
+  const res = await fetch(`/api/v1/voice/${encodeURIComponent(id)}/offer`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sdp: pc.localDescription.sdp, type: pc.localDescription.type }) });
+  const answer = await res.json();
+  if (!res.ok) { $("status").textContent = "Refused: " + JSON.stringify(answer); hangUp(); return; }
+  await pc.setRemoteDescription({ sdp: answer.sdp, type: answer.type });
+  $("hangup").disabled = false;
+  poller = setInterval(async () => {
+    const r = await fetch(`/api/v1/conversations/${encodeURIComponent(id)}/state`);
+    if (r.ok) $("state").textContent = JSON.stringify(await r.json(), null, 2);
+  }, 1000);
+}
+
+function hangUp() {
+  clearInterval(pinger); clearInterval(poller);
+  if (mic) mic.getTracks().forEach((t) => t.stop());
+  if (pc) pc.close();
+  $("call").disabled = false; $("hangup").disabled = true;
+  $("status").textContent = "Hung up.";
+}
+
+$("call").onclick = () => startCall().catch((e) => { $("status").textContent = "Error: " + e; $("call").disabled = false; });
+$("hangup").onclick = hangUp;
+</script>
+</body>
+</html>

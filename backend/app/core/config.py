@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     # End-of-turn silence: added straight to response time; S2 suggests 500-700 ms.
     sarvam_stt_silence_ms: int = Field(default=600, ge=200, le=2000)
     sarvam_tts_model: str = "bulbul:v4-flash"
+    # Browser WebRTC (ADR-017 amendment). A TURN relay is needed for Docker Desktop and over
+    # the internet; the browser is given these to relay through (docs/integrations/webrtc.md).
+    voice_turn_url: str | None = None  # e.g. turn:localhost:3478
+    voice_turn_username: str | None = None
+    voice_turn_password: SecretStr | None = None
+    voice_relay_only: bool = False  # force all browser media through TURN
 
 
 @lru_cache

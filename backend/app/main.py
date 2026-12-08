@@ -4,6 +4,7 @@ Dependencies that tests need to replace (settings, clock, database engine) are p
 and stored on `app.state`, rather than read from module globals.
 """
 
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -63,9 +64,27 @@ def create_app(
 
     app.include_router(health.router)
     app.include_router(conversations.router, prefix=API_PREFIX)
+    _include_voice(app)
 
     @app.get("/demo", include_in_schema=False)
     def demo_page() -> FileResponse:
         return FileResponse(STATIC_DIR / "demo.html")
 
     return app
+
+
+def _include_voice(app: FastAPI) -> None:
+    """Browser voice needs Pipecat (`.[voice]`), which cannot load on the Windows dev machine
+    (ADR-017 amendment). Without it the app runs with the text channel only."""
+    try:
+        from app.api import voice
+    except ImportError:
+        logging.getLogger(__name__).info("voice_disabled", extra={"reason": "pipecat missing"})
+        app.state.voice_enabled = False
+        return
+    app.state.voice_enabled = True
+    app.include_router(voice.router, prefix=API_PREFIX)
+
+    @app.get("/voice", include_in_schema=False)
+    def voice_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "voice.html")

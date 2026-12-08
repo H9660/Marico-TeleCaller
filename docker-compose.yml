@@ -25,8 +25,31 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://marico:marico@db:5432/marico
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Keys and the brain come from .env (never committed); see .env.example.
+      BRAIN: ${BRAIN:-none}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      LLM_MODEL: ${LLM_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      # Browser voice: Docker Desktop needs the TURN relay below (docs/integrations/webrtc.md).
+      VOICE_TURN_URL: ${VOICE_TURN_URL:-turn:localhost:3478}
+      VOICE_TURN_USERNAME: ${VOICE_TURN_USERNAME:-marico}
+      VOICE_TURN_PASSWORD: ${VOICE_TURN_PASSWORD:-marico-dev-only}
+      VOICE_RELAY_ONLY: ${VOICE_RELAY_ONLY:-true}
     ports:
       - "${APP_HOST_PORT:-8000}:8000"
+
+  # Local TURN relay for browser WebRTC (dev only; credentials are not secrets here).
+  turn:
+    image: coturn/coturn:4.6
+    command: >
+      -n --log-file=stdout --lt-cred-mech
+      --user=${VOICE_TURN_USERNAME:-marico}:${VOICE_TURN_PASSWORD:-marico-dev-only}
+      --realm=marico.local --listening-port=3478 --min-port=49160 --max-port=49200
+      --no-tls --no-dtls --fingerprint
+    ports:
+      - "3478:3478/tcp"
+      - "3478:3478/udp"
 
 volumes:
   pgdata:

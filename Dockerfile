@@ -8,7 +8,8 @@ WORKDIR /srv
 
 COPY pyproject.toml ./
 COPY backend ./backend
-RUN pip install .
+# The voice extra (Pipecat WebRTC) is Linux-only; the image always has it (ADR-017).
+RUN pip install ".[voice]"
 
 WORKDIR /srv/backend
 EXPOSE 8000

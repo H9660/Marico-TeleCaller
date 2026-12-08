@@ -17,6 +17,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Browser voice (ADR-017 amendment). Linux/Docker only: Smart App Control blocks it on Windows.
+voice = ["pipecat-ai[webrtc]==1.18.0"]
 dev = [
     "httpx2>=2.18",
     "pytest>=8",
