@@ -171,7 +171,7 @@ No blanks, no orphan foreign keys, and no duplicate keys were found.
 | D-3 | Distributor order schema and transport; is `delivery_date` required, and from where? | Real OMS integration (post-prototype) | Mock OMS; `delivery_date = null` |
 | D-5 | "When to call" rule (a challenge deliverable). FR-01 only says "eligible". | M7 | See M7 proposed rule |
 | D-6 | Calling-window enforcement in demos (windows are 10:00–19:00 IST slots). May an operator "call now" outside the window? DND is never overridable. | M7 | Operator override for window only, logged |
-| D-8 | Languages in scope for the demo; fallback when STT/TTS doesn't support a retailer's language (e.g. Assamese) | M10, M11 | Must: Hindi, English, Hinglish code-switch. Others as S2 confirms. Unsupported → offer Hindi/English and record a fallback. |
+| D-8 | Languages in scope for the demo; fallback when STT/TTS doesn't support a retailer's language (e.g. Assamese) | M10, M11 | **Decided 2026-12-08.** S2 confirmed STT and TTS for Hindi, English, Tamil, Gujarati, Marathi, Telugu, Kannada, Bengali, Malayalam and Odia. Assamese: STT only, no TTS, so Assamese retailers are offered Hindi or English and the choice is recorded. |
 | D-9 | May the agent quote the distributor billing price to a retailer, or MRP only? (FR-06 "subject to applicable business rules": no rules are given) | M8 | Quote MRP and order value; billing price used only for totals. Confirm. |
 | D-10 | Transcript retention: store text transcripts in the prototype? (NFR-31, ADR-011) | M8 | Text transcripts in Postgres behind `STORE_TRANSCRIPTS` (default on for the demo); no audio |
 | D-11 | Callback without a time, or "after 5 PM" (CS02). FR answer: date+time field only. | M7 | Agent must obtain or confirm a concrete date+time; relative phrases are resolved by the backend against the IST clock and read back |
@@ -242,6 +242,8 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 **Deliverables:** `docs/integrations/{gemini,sarvam,exotel,webrtc}.md` (contract notes with links to the official docs). Updates: ADR-017 amended with the LiveKit/Pipecat choice; a new ADR for the STT/TTS provider choice.
 **Acceptance:** each contract note lists endpoints/messages actually used, auth, limits, and the measured latencies. No later milestone references an undocumented provider field.
 **Spike code stays out of `backend/`.**
+
+**S2 as done (2026-12-08):** contract note `docs/integrations/sarvam.md` and live probe `scripts/probe_sarvam.py`. The realtime STT (`saaras:v4`) and streaming TTS (`bulbul:v4-flash`) WebSockets work in all 10 languages, with transcript matches of 0.99–1.00 on synthetic speech. Speech overhead is about 0.95 s per turn with tuned endpointing, so the LLM, not Sarvam, decides whether the 2.5 s target is met. There is no TTS cancel message (close the socket and keep a spare one) and no STT confidence score. Assamese has no TTS (D-8 decided). Provider choice proposed as ADR-020. The plan's `docs/integrations/gemini.md` became `openai-compatible.md` (S1).
 
 **S1 as done (2026-12-08):** the scope changed by owner decision to a provider-agnostic model layer (ADR-019).
 - **Contract notes:** `docs/integrations/openai-compatible.md` (OpenAI, Gemini's compatibility layer, vLLM, Ollama, llama.cpp) and `docs/integrations/anthropic.md`. Both were written from official docs, and every unconfirmed point is marked.

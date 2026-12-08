@@ -1,7 +1,7 @@
 # Architecture Decision Records (ADRs)
 
 **Project:** Marico AI General Trade Telecalling Agent\
-**Status:** All ADRs accepted (2026-12-08)\
+**Status:** ADR-001 to ADR-019 accepted; ADR-020 proposed (2026-12-08)\
 **Version:** 0.2
 
 This file records material architectural choices, their context, and
@@ -823,15 +823,67 @@ the **whole pipeline** on one or the other, not mixing them. Cost per call matte
 - The quick tunnel's URL changes every session, and it has no uptime guarantee.
 
 ------------------------------------------------------------------------
+
+## ADR-020: Sarvam for streaming speech-to-text and text-to-speech
+
+**Status:** Proposed (awaiting owner acceptance)
+**Date:** 2026-12-08
+
+### Context
+
+ADR-012 named Sarvam as the candidate STT/TTS provider, subject to a proof of concept.
+ADR-017 asks for WebSocket streaming. ADR-013 needs barge-in. The workbook has 10 retailer
+languages. Spike S2 read Sarvam's docs and measured the service live
+(`docs/integrations/sarvam.md`, `scripts/probe_sarvam.py`).
+
+### Decision
+
+1. **STT:** Sarvam realtime streaming WebSocket, `saaras:v4`, server VAD endpointing.
+   Start from `stream_type=fast` and `silence_duration_ms` between 500 and 700, tuned in M11.
+2. **TTS:** Sarvam streaming WebSocket, `bulbul:v4-flash`, one customer or conversational
+   persona per language (listed in the contract note). Output in the transport's own format
+   (16 kHz PCM for the browser, 8 kHz for telephony), so the gateway does not resample.
+3. **Barge-in:** `vad.speech_start` from STT triggers it. Sarvam has no TTS cancel message,
+   so the gateway stops playback, closes the TTS socket and switches to a spare socket that
+   is already open and configured.
+4. **Languages:** nine retailer languages plus English are served end to end. Assamese is
+   understood by STT but cannot be spoken by TTS, so Assamese retailers are offered Hindi or
+   English (owner decision, plan D-8). Odia uses `or-IN` for STT and `od-IN` for TTS; the
+   adapter maps it.
+5. Sarvam sits behind `STTAdapter` and `TTSAdapter` (NFR-42), so another provider can be
+   added later, for example for Assamese, without touching the gateway.
+
+### Consequences
+
+**Positive**
+- Measured speech overhead is about 0.95 s per turn (STT final about 0.75 s, TTS first audio
+  about 0.2 s), leaving most of the 2.5 s budget to the LLM and tools.
+- Clean round trips matched 0.99 to 1.00 in all 10 languages, at 16 kHz and 8 kHz.
+- One vendor for both directions, with Indian-language voices.
+- Cost is about ₹2 per 1,000 characters of agent speech plus ₹0.49 per minute of retailer
+  audio: roughly ₹3.9 for a 3-minute call before the LLM and telephony.
+
+**Negative**
+- No per-word or per-utterance confidence in realtime STT. CS18 reprompting relies on the
+  backend's own checks and the confirmation read-back.
+- No TTS cancel message: barge-in depends on closing sockets, and a spare socket must be
+  kept warm (the socket closes after 60 s without messages, so it needs a ping).
+- Silence is billed, and the retailer's audio streams for the whole call.
+- Tamil has no customer or conversational v4-flash persona; Malayalam and Odia use a Hindi
+  persona. Voice quality there needs the owner's listening check.
+- The measured accuracy used synthetic speech. Accuracy on real, noisy retailer speech is
+  measured in M11.
+
+------------------------------------------------------------------------
 ## Open items after acceptance
 
-All ADRs above are accepted. These implementation-level items remain
+ADR-001 to ADR-019 are accepted; ADR-020 is proposed. These implementation-level items remain
 open and are tracked in `docs/implementation/implementation-plan.md`
 §7:
 
 - [x] Prototype calling mode: browser first, then Exotel (architecture §7).
-- [ ] Selected STT/TTS provider and measured Hindi performance.
-- [ ] Whether the provider supports immediate playback stop and generation cancellation.
+- [ ] Selected STT/TTS provider and measured Hindi performance (measured in spike S2; Sarvam proposed in ADR-020, awaiting acceptance).
+- [x] Whether the provider supports immediate playback stop and generation cancellation: no cancel message; closing the TTS socket stops it (measured 36–57 ms). See ADR-020.
 - [x] Unit/box/carton conversion source: none in the workbook; the agent clarifies with the retailer (ADR-007).
 - [ ] Exact order schema and submission destination for the distributor system.
 - [x] Callback scheduling fields: a date+time field (FR-14 open-question answer).
@@ -844,7 +896,7 @@ open and are tracked in `docs/implementation/implementation-plan.md`
 - [ ] LiveKit vs Pipecat for browser WebRTC (ADR-017; plan D-16, spike S4).
 - [x] Angry/abusive retailer handling: sentiment tracking with backend-enforced de-escalation (ADR-018).
 - [ ] Sentiment thresholds (calm turns to step down, interruption rate) and lexicon coverage beyond Hindi/Hinglish/English (ADR-018).
-- [ ] Whether the STT provider exposes acoustic emotion signals (ADR-018; spike S2).
+- [x] Whether the STT provider exposes acoustic emotion signals (ADR-018; spike S2): no. Realtime STT returns text, language and VAD events only, so sentiment stays text-based.
 - [x] Model strategy: provider-agnostic interface, whole-pipeline `BRAIN=llm|slm` switch (ADR-019).
 - [x] Live confirmation of the Gemini compatibility layer's tool-result round trip (ADR-019; confirmed 2026-12-08, needs thought signatures echoed back, see docs/integrations/openai-compatible.md).
 - [ ] SLM choice by measurement under `BRAIN=slm` (ADR-019; M9).
