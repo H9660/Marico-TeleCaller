@@ -174,6 +174,8 @@ class VoiceSession:
         self._speech_ended_at: float | None = None
         self._ended = asyncio.Event()
         self.timings: list[TurnTiming] = []
+        self.speech_starts: list[float] = []  # when the recogniser heard speech begin
+        self._closing: set[asyncio.Task] = set()
 
     # --- lifecycle ---
     async def run(self) -> None:
@@ -191,6 +193,8 @@ class VoiceSession:
             with contextlib.suppress(Exception):
                 await self._reply
         await self._stream.close()
+        if self._closing:
+            await asyncio.wait(self._closing, timeout=2)
         events.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await events
@@ -213,6 +217,7 @@ class VoiceSession:
     async def _pump_stt(self) -> None:
         async for event in self._stream.events():
             if isinstance(event, SpeechStarted):
+                self.speech_starts.append(event.at)
                 await self._interrupt(event.at)
             elif isinstance(event, SpeechEnded):
                 self._speech_ended_at = event.at
@@ -348,10 +353,14 @@ class VoiceSession:
             speaking.played_at_interrupt = 0.0
         if clear:
             await self.transport.clear()
-        if speaking.tts is not None:
-            await speaking.tts.close()
-        speaking.caught_up.set()
         speaking.timing.barge_in_stop_ms = _ms(self._clock() - at)
+        speaking.caught_up.set()
+        if speaking.tts is not None:
+            # Closing the TTS socket is the cancel; its closing handshake must not hold up
+            # the call, so it finishes in the background.
+            task = asyncio.create_task(speaking.tts.close())
+            self._closing.add(task)
+            task.add_done_callback(self._closing.discard)
         self._current = None
         self.state = "LISTENING"
 

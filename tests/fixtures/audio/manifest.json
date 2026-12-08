@@ -1,0 +1,32 @@
+[
+  {
+    "id": "hi_identity_yes",
+    "language": "Hindi",
+    "text": "हाँ जी, बोलिए।"
+  },
+  {
+    "id": "hi_order",
+    "language": "Hindi",
+    "text": "पैराशूट पाँच सौ एमएल के दस पीस भेज दो।"
+  },
+  {
+    "id": "hi_confirm",
+    "language": "Hindi",
+    "text": "हाँ, कन्फर्म कर दो।"
+  },
+  {
+    "id": "en_switch",
+    "language": "English",
+    "text": "Can we talk in English please?"
+  },
+  {
+    "id": "en_order",
+    "language": "English",
+    "text": "Send twelve pieces of Parachute coconut oil, five hundred ml."
+  },
+  {
+    "id": "en_confirm",
+    "language": "English",
+    "text": "Yes, please confirm the order."
+  }
+]

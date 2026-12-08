@@ -55,6 +55,13 @@ class Settings(BaseSettings):
     llm_max_output_tokens: int = Field(default=1024, ge=16)
     llm_request_timeout_seconds: float = Field(default=20.0, gt=0)
 
+    # --- Voice (M11, ADR-017/020) ----------------------------------------------------------
+    sarvam_api_key: SecretStr | None = None
+    sarvam_stt_stream_type: Literal["fast", "balanced"] = "fast"
+    # End-of-turn silence: added straight to response time; S2 suggests 500-700 ms.
+    sarvam_stt_silence_ms: int = Field(default=600, ge=200, le=2000)
+    sarvam_tts_model: str = "bulbul:v4-flash"
+
 
 @lru_cache
 def get_settings() -> Settings:

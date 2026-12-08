@@ -70,11 +70,14 @@ class FakeTransport:
         self.closed = False
 
     # --- test side ---
-    async def say(self, pcm: bytes, chunk_ms: int = 20) -> None:
-        """Feed retailer audio in real-time-sized chunks (not paced)."""
+    async def say(self, pcm: bytes, chunk_ms: int = 20, *, paced: bool = False) -> None:
+        """Feed retailer audio in 20 ms chunks; `paced` feeds them in real time, like a mic."""
         size = 2 * self.input_rate * chunk_ms // 1000
-        for i in range(0, len(pcm), size):
+        start = time.monotonic()
+        for n, i in enumerate(range(0, len(pcm), size), start=1):
             await self._inbound.put(AudioIn(pcm[i : i + size]))
+            if paced:  # against an absolute schedule: coarse OS timers must not slow it down
+                await asyncio.sleep(max(0.0, start + n * chunk_ms / 1000 - time.monotonic()))
 
     async def hang_up(self) -> None:
         await self._inbound.put(Hangup())

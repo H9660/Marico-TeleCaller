@@ -187,9 +187,24 @@ LLM output into TTS sentence by sentence, and a short spoken filler while a tool
 `silence_duration_ms=500` risks cutting off a retailer who pauses mid-sentence; M11 tunes it
 between 500 and 700 ms on real speech.
 
-**Not measured yet:** time from the retailer starting to speak to `vad.speech_start` (the
-barge-in detection delay); behaviour on real noisy speech; mu-law at 8 kHz (S3 decides the
-Exotel format); `language_code=auto` on code-mixed speech.
+**Measured in M11 (LIVE, 2026-12-08)** with the adapters in `backend/app/voice/sarvam.py` and
+`tests/live/test_voice_live.py`. Six synthetic retailer utterances (Hindi and English, a Sarvam
+voice other than the agent's) were fed at real-time pace with `fast`, 600 ms silence:
+- **Speech really ended → final transcript:** p50 807 ms, max 866 ms.
+- **Recognition:** 0.76–1.00 character similarity. The lowest were the order sentences, where
+  numbers come back written differently.
+- **Retailer starts speaking → `vad.speech_start` (barge-in detection):** p50 388–434 ms,
+  max 638 ms (10 runs). This is now the largest part of the barge-in stop time. The gateway's
+  own stop is about 0 ms after the event.
+- **TTS first audio over a spare socket:** p50 156 ms, p95 532 ms (11 replies). A cold socket
+  is slower (one 1.6 s opening).
+- **Closing a TTS socket can wait for the closing handshake** (the websockets default is 10 s).
+  The adapter uses `close_timeout=1`, and the gateway closes cancelled sockets in the
+  background.
+
+**Not measured yet:** behaviour on real noisy speech; mu-law at 8 kHz (S3 decides the Exotel
+format); `language_code=auto` on code-mixed speech (M11 keeps a fixed code per socket and
+reopens it on a language switch, because the `config.update` payload is not in the docs read).
 
 ## Sources (read 2026-12-08)
 - https://docs.sarvam.ai/api/getting-started/pricing
