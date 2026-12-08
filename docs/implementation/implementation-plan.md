@@ -292,6 +292,13 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - A truncated utterance "Saffola 5…" → `NEEDS_CLARIFICATION` (NFR-17).
 - Zero, negative or non-integer quantities are rejected.
 
+**As built:**
+- A size equal to the SKU's own pack only describes the pack ("Saffola Gold 1 litre" → `QUANTITY_MISSING`, so the count is asked). Other amounts convert only for measure-pack SKUs ("10 litre" of 1-litre packs → 10) and must divide evenly.
+- Sibling-pack choice for litre/kg amounts follows A-3: prefer the 1 L/1 kg pack; ask if the retailer's history points to a larger pack.
+- "do" counts as 2 only before a multiplier, a unit or another number (it is usually the verb in "de do").
+- Words that are also everyday Hindi words (bara, tera, chah, English "so") are excluded from the number lexicon.
+- The tool also accepts `quantity_text`, `utterance_complete` and returns `mode` (`SET`/`ADD`); api_design §9 is updated.
+
 ### M5 — Order service and state machine (L) — ADR-004/005/008/016
 
 **Scope:**

@@ -74,4 +74,6 @@ jobs:
           "from app.catalogue.matching import load_lexicon;
           from app.recommendations.cross_sell import load_cross_sell_map;
           from app.scenarios.catalogue import load_project_scenarios;
-          load_lexicon(); load_cross_sell_map(); load_project_scenarios(); print('ok')"
+          from app.units.parsing import load_numerals;
+          load_lexicon(); load_cross_sell_map(); load_project_scenarios(); load_numerals();
+          print('ok')"

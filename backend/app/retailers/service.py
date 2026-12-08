@@ -37,6 +37,17 @@ def get_distributor_id(session: Session, retailer_id: str) -> str:
     return distributor_id
 
 
+def get_last_order_quantities(session: Session, retailer_id: str) -> dict[str, int]:
+    """SKU -> last order quantity, for "same as last time" (one query)."""
+    get_distributor_id(session, retailer_id)  # raises RETAILER_NOT_FOUND
+    rows = session.execute(
+        select(PurchaseHistory.sku_id, PurchaseHistory.last_order_quantity_units).where(
+            PurchaseHistory.retailer_id == retailer_id
+        )
+    )
+    return dict(rows.all())
+
+
 def get_retailer_context(session: Session, retailer_id: str, clock: Clock) -> RetailerContext:
     """The full context bundle in two indexed queries (profile+preferences, history)."""
     row = session.execute(

@@ -382,7 +382,10 @@ conversions; `Selling_Unit` only holds the base unit (`piece`,
     draft. A retailer-stated mapping applies only to that call. It is
     never stored as catalogue data.
 
-Request:
+Request: either a numeric `quantity` with an optional `spoken_unit`, or
+`quantity_text` with the words as heard. The backend parses those
+deterministically, e.g. "das", "do darjan", "dedh sau", "pichhli baar
+jitna", "5 aur" (ADR-007). The language model never does the arithmetic.
 
 ``` json
 {
@@ -391,6 +394,33 @@ Request:
   "spoken_unit": "box"
 }
 ```
+
+``` json
+{
+  "sku_id": "P001",
+  "quantity_text": "do darjan",
+  "utterance_complete": true
+}
+```
+
+`utterance_complete: false` (from turn detection, or a dropped call)
+never resolves: the result is `INCOMPLETE_UTTERANCE` (NFR-17).
+
+A resolved result also carries:
+- `mode`: `SET` (default; the line quantity becomes this) or `ADD`, when the
+  retailer explicitly asked for more ("5 aur").
+- `unit_resolution`: `EXPLICIT`, `MEASURE_CONVERTED` ("10 litre" of 1-litre
+  packs), `RETAILER_STATED`, `SAME_AS_LAST_TIME` or
+  `RELATIVE_TO_LAST_TIME`.
+- `requires_read_back`: true for anything except `EXPLICIT`.
+
+An unresolved result carries `reason_code`, one of:
+`INCOMPLETE_UTTERANCE`, `PRODUCT_NOT_FOUND`, `SKU_AMBIGUOUS`,
+`VOLUME_PACK_AMBIGUOUS`, `PACK_NOT_AVAILABLE`, `QUANTITY_MISSING`,
+`QUANTITY_AMBIGUOUS`, `UNIT_MAPPING_NOT_FOUND`, `UNIT_MISMATCH`,
+`MEASURE_NOT_DIVISIBLE`, `QUANTITY_NOT_WHOLE`, `INVALID_QUANTITY`,
+`BELOW_MOQ` or `NO_PREVIOUS_ORDER`. It also gives the SKU's
+`selling_unit`, so the agent can ask "kitne <unit>?".
 
 Response (no mapping, which is always the case for box/carton with the
 supplied data):

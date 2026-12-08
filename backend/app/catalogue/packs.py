@@ -53,6 +53,11 @@ class PackParseError(ValueError):
     pass
 
 
+def measure_unit(word: str) -> tuple[Dimension, int] | None:
+    """(dimension, multiplier to ml/g) for a measure word such as 'litre' or 'kg'."""
+    return _UNITS.get(word.lower())
+
+
 def _make(number: str, unit: str) -> PackSize:
     dimension, multiplier = _UNITS[unit.lower()]
     value = Decimal(number)

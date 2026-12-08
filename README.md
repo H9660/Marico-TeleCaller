@@ -20,7 +20,8 @@ interprets and talks (ADR-001).
 | M1 Project skeleton | Done |
 | M2 Schema and workbook ingestion | Done |
 | M3 Catalogue, retailer context, inventory | Done |
-| M4 onwards | Not started |
+| M4 Quantity and unit resolution | Done |
+| M5 onwards | Not started |
 
 ## Layout
 
@@ -32,6 +33,7 @@ backend/app/
   retailers/       retailer context bundle           (Retailer_Master, _Preferences, Purchase_History)
   inventory/       stock checks vs mapped distributor (Distributor_Inventory)
   recommendations/ cross-sell mapping (cross_sell_map.json)
+  units/           spoken quantities: numerals.json lexicon, parser, resolver, line interpreter
   language/        workbook language name -> code
   ingestion/       workbook parsing, data-quality report, loader
   scenarios/       test-scenario catalogue: workbook CS01-CS19 + project EX scenarios
