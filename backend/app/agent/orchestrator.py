@@ -384,6 +384,7 @@ def run_turn(
     _apply_effects(session, clock, conv, tracker, counters, notes, offers_on_table=offers_on_table)
 
     messages = _base_messages(session, clock, conv, tracker, opening=utterance is None)
+    last_policy = state_instructions(tracker.state, abuse_stopped=conv.abuse_escalated)
     results: list[ToolResult] = []
     reply_text: str | None = None
     fallback = False
@@ -399,17 +400,6 @@ def run_turn(
                 result = execute(ctx, call.name, call.arguments)
                 results.append(result)
                 _update_counters(result, counters)
-                messages.append(
-                    Message(
-                        "tool",
-                        json.dumps(
-                            {"ok": result.ok, "code": result.code, "data": result.data},
-                            ensure_ascii=False,
-                            default=str,
-                        ),
-                        tool_call_id=call.id,
-                    )
-                )
                 if (
                     call.name == "report_sentiment"
                     and result.ok
@@ -431,14 +421,22 @@ def run_turn(
                 _apply_effects(
                     session, clock, conv, tracker, counters, notes, offers_on_table=offers_on_table
                 )
-            messages.append(
-                Message(
-                    "system",
-                    state_instructions(
-                        tracker.state, abuse_stopped=conv.abuse_escalated or conv.ended
-                    ),
+                payload = {"ok": result.ok, "code": result.code, "data": result.data}
+                # A changed policy travels inside the tool result: not every provider accepts
+                # system messages mid-conversation (ADR-019).
+                policy = state_instructions(
+                    tracker.state, abuse_stopped=conv.abuse_escalated or conv.ended
                 )
-            )
+                if policy != last_policy:
+                    payload["policy_update"] = policy
+                    last_policy = policy
+                messages.append(
+                    Message(
+                        "tool",
+                        json.dumps(payload, ensure_ascii=False, default=str),
+                        tool_call_id=call.id,
+                    )
+                )
     except (LLMError, AppError):
         reply_text = None
     if reply_text is None:

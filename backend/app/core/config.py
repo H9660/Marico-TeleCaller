@@ -5,8 +5,9 @@ Secrets (provider API keys) are only ever read from the environment, never commi
 """
 
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +24,24 @@ class Settings(BaseSettings):
 
     # ADR-003 / architecture 4.1: at most 3 attempts per retailer, configurable.
     max_call_attempts: int = Field(default=3, ge=1)
+
+    # --- The agent's brain (ADR-019) -------------------------------------------------------
+    # "llm": an API model chosen by LLM_PROVIDER. "slm": a self-hosted OpenAI-compatible server.
+    # "none": no model; every turn gets the controlled fallback. The whole pipeline uses one.
+    brain: Literal["none", "llm", "slm"] = "none"
+    llm_provider: Literal["gemini", "openai", "anthropic"] = "gemini"
+    llm_model: str | None = None
+    llm_base_url: str | None = None  # override the provider's documented base URL
+    gemini_api_key: SecretStr | None = None
+    openai_api_key: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
+    anthropic_version: str = "2026-10-21"  # as in Anthropic's documented examples
+    slm_base_url: str | None = None  # e.g. https://<tunnel>.trycloudflare.com/v1
+    slm_model: str | None = None
+    slm_api_key: SecretStr | None = None
+    slm_send_tool_choice: bool = True  # Ollama does not support tool_choice: set false
+    llm_max_output_tokens: int = Field(default=1024, ge=16)
+    llm_request_timeout_seconds: float = Field(default=20.0, gt=0)
 
 
 @lru_cache

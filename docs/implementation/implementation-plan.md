@@ -243,6 +243,16 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 **Acceptance:** each contract note lists endpoints/messages actually used, auth, limits, and the measured latencies. No later milestone references an undocumented provider field.
 **Spike code stays out of `backend/`.**
 
+**S1 as done (2026-12-08):** the scope changed by owner decision to a provider-agnostic model layer (ADR-019).
+- **Contract notes:** `docs/integrations/openai-compatible.md` (OpenAI, Gemini's compatibility layer, vLLM, Ollama, llama.cpp) and `docs/integrations/anthropic.md`. Both were written from official docs, and every unconfirmed point is marked.
+- **Adapters:** `OpenAICompatibleLLM` and `AnthropicLLM`, built on httpx with no SDKs, selected by `BRAIN=none|llm|slm` and `LLM_PROVIDER=gemini|openai|anthropic`.
+- **Runbook:** `docs/integrations/slm-kaggle.md` covers Kaggle and the Cloudflare tunnel, plus the small-model shortlist.
+- **Still open:**
+  - The live confirmation run with the owner's Gemini key (`pytest -m live tests/live`). It decides the model and confirms the tool-result round trip on Google's beta compatibility layer.
+  - The SLM choice, by measurement in M9.
+  - Latency and cost benchmarks.
+- Gemini's native `generateContent` and Interactions APIs were not used: the official pages did not document the generateContent multi-turn tool exchange end to end.
+
 ### M1 — Project skeleton (S)
 
 **Scope:** `backend/` package layout per §4; FastAPI app with `/healthz`; settings via env (`.env.example` filled, secrets never committed, NFR-28); Docker Compose with PostgreSQL; Alembic; structured JSON logging with correlation-ID middleware; standard error envelope (api_design §12); injectable clock; pytest + coverage; lint/format; fill `README.md` and `.gitignore`.

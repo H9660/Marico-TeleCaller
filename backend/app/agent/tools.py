@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.agent.llm import ToolSpec
 from app.agent.models import Conversation, SuggestionLog, ToolCallLog
+from app.agent.providers.common import portable_schema
 from app.agent.sentiment import Level, SentimentTracker, Signals, Trigger
 from app.campaigns import service as campaigns
 from app.campaigns.schemas import AGENT_OUTCOMES, CallOutcome
@@ -517,8 +518,8 @@ TOOLS: dict[str, ToolDef] = {}
 def _tool(
     name: str, description: str, args: type[BaseModel], handler: Callable[[ToolContext, Any], dict]
 ) -> None:
-    schema = args.model_json_schema()
-    schema.pop("title", None)
+    # Portable schema for every provider; the strict model still validates (ADR-019).
+    schema = portable_schema(args.model_json_schema())
     TOOLS[name] = ToolDef(ToolSpec(name, description, schema), args, handler)
 
 

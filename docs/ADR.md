@@ -769,6 +769,60 @@ call on every turn would add latency to the voice path (NFR-49).
   against real calls.
 
 ------------------------------------------------------------------------
+
+## ADR-019: Provider-agnostic model interface, with a whole-pipeline switch between API models and small models
+
+**Status:** Accepted
+**Date:** 2026-12-08
+
+### Context
+
+The agent must run on API models (Gemini now; OpenAI or Anthropic later) and on small
+open-weight models (SLMs) served by the team. The owner wants to compare the two by running
+the **whole pipeline** on one or the other, not mixing them. Cost per call matters for the
+5 lakh calls/day roadmap. No provider contract may be invented (CLAUDE.md).
+
+### Decision
+
+1. **One interface, few adapters.** The orchestrator talks only to the `LLM` interface
+   (`agent/llm.py`).
+   - `OpenAICompatibleLLM` speaks the OpenAI Chat Completions tool-calling contract. It
+     serves OpenAI, Gemini (through Google's documented OpenAI-compatibility layer, beta),
+     and self-hosted servers (vLLM, Ollama, llama.cpp).
+   - `AnthropicLLM` speaks the Anthropic Messages contract.
+   - Both are built from contract notes in `docs/integrations/`.
+2. **`BRAIN` selects the whole pipeline:**
+   - `BRAIN=llm` uses `LLM_PROVIDER` (`gemini` | `openai` | `anthropic`) with its key and
+     `LLM_MODEL`.
+   - `BRAIN=slm` uses `SLM_BASE_URL`, `SLM_MODEL` and `SLM_API_KEY` (an OpenAI-compatible
+     server).
+   - There is no live fallback between the two, so each run is a clean measurement.
+   - With no brain configured, the app uses `NullLLM`: every turn gets the controlled
+     fallback.
+3. **Portable tool schemas.** Schemas are simplified (references inlined, optional types
+   flattened) before they are sent. The backend still validates the full strict models.
+4. **Policy updates ride inside tool results**, never as mid-conversation system messages,
+   which not every provider accepts.
+5. **Gemini as grader, not as checker.** Conversation quality in the scenario suite (M9) is
+   graded offline by an API model. It is never in the live call path.
+6. **SLM hosting for prototype tests:** a Kaggle GPU notebook behind a Cloudflare quick
+   tunnel (`docs/integrations/slm-kaggle.md`). It is not used for the live demo.
+
+### Consequences
+
+**Positive**
+- Switching provider or brain is configuration only.
+- Business rules, tools and tests are untouched by the choice of model.
+- SLM and LLM runs are directly comparable on pass rate, latency and cost.
+
+**Negative**
+- The Gemini compatibility layer is beta, and its tool-result round trip is not documented
+  verbatim. A live smoke test must confirm it before relying on it.
+- Small models are weaker at tool selection and Hinglish. Expect more refusals and
+  fallbacks; the backend keeps them safe.
+- The quick tunnel's URL changes every session, and it has no uptime guarantee.
+
+------------------------------------------------------------------------
 ## Open items after acceptance
 
 All ADRs above are accepted. These implementation-level items remain
@@ -791,4 +845,7 @@ open and are tracked in `docs/implementation/implementation-plan.md`
 - [x] Angry/abusive retailer handling: sentiment tracking with backend-enforced de-escalation (ADR-018).
 - [ ] Sentiment thresholds (calm turns to step down, interruption rate) and lexicon coverage beyond Hindi/Hinglish/English (ADR-018).
 - [ ] Whether the STT provider exposes acoustic emotion signals (ADR-018; spike S2).
+- [x] Model strategy: provider-agnostic interface, whole-pipeline `BRAIN=llm|slm` switch (ADR-019).
+- [ ] Live confirmation of the Gemini compatibility layer's tool-result round trip (ADR-019; live smoke test).
+- [ ] SLM choice by measurement under `BRAIN=slm` (ADR-019; M9).
 

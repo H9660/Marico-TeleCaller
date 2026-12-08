@@ -45,7 +45,10 @@ def run_migrations(engine: Engine) -> None:
 
 @pytest.fixture(scope="session")
 def test_settings() -> Settings:
-    return Settings(app_env="test", database_url=TEST_DATABASE_URL, log_level="WARNING")
+    # brain="none": tests never reach a real model, whatever .env says (live tests opt in).
+    return Settings(
+        app_env="test", database_url=TEST_DATABASE_URL, log_level="WARNING", brain="none"
+    )
 
 
 @pytest.fixture

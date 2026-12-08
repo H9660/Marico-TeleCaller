@@ -24,7 +24,8 @@ interprets and talks (ADR-001).
 | M5 Order state machine and submission | Done |
 | M6 Recommendations and cross-sell | Done |
 | M7 Campaigns, call sessions, follow-ups | Done |
-| M8 Agent orchestrator, text channel | Done (real model pending spike S1) |
+| M8 Agent orchestrator, text channel | Done |
+| S1 Model adapters (Gemini/OpenAI/Anthropic/SLM, `BRAIN` switch) | Done; live check needs a key |
 | M9 onwards | Not started |
 
 ## Layout

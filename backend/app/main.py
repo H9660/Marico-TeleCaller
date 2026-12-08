@@ -10,7 +10,8 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from sqlalchemy import Engine
 
-from app.agent.llm import LLM, NullLLM
+from app.agent.llm import LLM
+from app.agent.providers.factory import build_llm
 from app.api import conversations, health
 from app.core.clock import Clock, SystemClock
 from app.core.config import Settings, get_settings
@@ -43,9 +44,8 @@ def create_app(
     app.state.clock = clock or SystemClock(settings.business_timezone)
     app.state.engine = engine or make_engine(settings.database_url)
     app.state.session_factory = make_session_factory(app.state.engine)
-    # No model is configured by default: turns then get the controlled fallback. The Gemini
-    # adapter waits for its contract note (plan M0/S1).
-    app.state.llm = llm or NullLLM()
+    # The brain comes from settings (ADR-019). With BRAIN=none every turn gets the fallback.
+    app.state.llm = llm or build_llm(settings)  # BRAIN=none gives NullLLM
     app.state.order_adapter = order_adapter or MockOrderAdapter()
     app.state.turn_timeout_seconds = turn_timeout_seconds
     app.state.store_transcript = store_transcript

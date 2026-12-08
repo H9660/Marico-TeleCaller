@@ -12,6 +12,7 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "alembic>=1.13",
     "openpyxl>=3.1",
+    "httpx>=0.27",  # model provider adapters (ADR-019)
 ]
 
 [project.optional-dependencies]
@@ -35,6 +36,7 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 markers = [
     "db: needs a reachable PostgreSQL test database (TEST_DATABASE_URL)",
+    "live: calls a real model provider; runs only when BRAIN is configured",
 ]
 
 [tool.coverage.run]
