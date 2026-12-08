@@ -318,6 +318,20 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - Stock reduced between confirm and submit → `FAILED/INSUFFICIENT_STOCK`, no order.
 - Invariant check: no submitted line exceeds the stock at submit time; every order matches its confirmed draft version 100%.
 
+**As built (M5):**
+- Transitions live in one table, `backend/app/orders/state.py`, and a test checks all 64 state pairs against an independent list. ADR-004's 11 edges are included, plus four additions:
+  - `EMPTY -> CANCELLED` (C-7, abandoned empty draft).
+  - `FAILED -> DRAFT` (C-8, reopen after a stock change).
+  - `FAILED -> CANCELLED` (C-8, close on disconnect).
+  - `CONFIRMED -> DRAFT`, which is **a conflict to review**. ADR-004's prose says any change after confirmation needs a new read-back, but its diagram has no such edge. The prose is followed. Submission still needs a confirmed draft at the same version, so an unconfirmed change cannot ship.
+- Stock is taken with `allocate` (all-or-nothing, rows locked in SKU order to avoid deadlocks) and returned with `release`. Both are in the inventory module, which owns the table.
+- Idempotency: the draft row is locked first, then the key is looked up. The same key on the same draft returns the original order without calling the order system again. The same key on another draft gives `IDEMPOTENCY_CONFLICT`. A new key on a submitted draft gives `ALREADY_SUBMITTED`.
+- Order-system timeout (`PROVIDER_TIMEOUT`, retryable) and rejection (`OMS_REJECTED`) both release the stock, leaving no partial state.
+- `PRICE_UNAVAILABLE` is coded but cannot occur through the current schema, because the billing-price column is non-null. It stays as a guard.
+- `draft.call_session_id` is a plain column with no foreign key until call sessions arrive in M7.
+- Stock labels (`stock_status`) are not rewritten on decrement. Only unit counts change, so availability is always decided from units.
+- Tests: 64 for orders and allocation, including 5 threads on one key (exactly 1 order, adapter called once) and 2 orders racing for the last 7 units (one ships, stock ends at 2, never negative). These run on committed data, and a fixture restores the workbook afterwards.
+
 ### M6 — Recommendations and cross-sell (M) — ADR-006/008
 
 **Proposed rules** (thresholds in config; to be calibrated and documented as the "Business logic" deliverable):

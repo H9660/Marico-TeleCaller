@@ -163,6 +163,14 @@ confirmation semantics explicit.
 **Negative** - Requires state-transition validation and optimistic
 concurrency/version checks.
 
+**Amendment (2026-12-08, M5): CONFIRMED -> DRAFT.** The decision text says "any subsequent
+change requires revalidation and a new read-back", but the state diagram has no edge from
+`CONFIRMED`. The text is followed: a retailer can change the order after saying yes and
+before submission. The draft moves back to `DRAFT`, its version increases, and the confirmation
+no longer matches. Submission still requires `CONFIRMED` at the same version, so an
+unconfirmed change cannot be submitted. Recorded in `backend/app/orders/state.py`. Owner
+review: confirm this is the intended behaviour, or require a re-read in the same turn instead.
+
 ------------------------------------------------------------------------
 
 ## ADR-005: Require explicit confirmation and idempotent order submission

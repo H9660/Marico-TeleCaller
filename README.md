@@ -21,7 +21,8 @@ interprets and talks (ADR-001).
 | M2 Schema and workbook ingestion | Done |
 | M3 Catalogue, retailer context, inventory | Done |
 | M4 Quantity and unit resolution | Done |
-| M5 onwards | Not started |
+| M5 Order state machine and submission | Done |
+| M6 onwards | Not started |
 
 ## Layout
 
@@ -33,6 +34,7 @@ backend/app/
   retailers/       retailer context bundle           (Retailer_Master, _Preferences, Purchase_History)
   inventory/       stock checks vs mapped distributor (Distributor_Inventory)
   recommendations/ cross-sell mapping (cross_sell_map.json)
+  orders/          draft lifecycle (state.py), validation, confirmation, idempotent submission, OMS adapter
   units/           spoken quantities: numerals.json lexicon, parser, resolver, line interpreter
   language/        workbook language name -> code
   ingestion/       workbook parsing, data-quality report, loader

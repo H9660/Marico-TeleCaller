@@ -744,6 +744,12 @@ Suggested error codes: - `RETAILER_NOT_FOUND` -
 `ESCALATION_REQUIRED` - `SELLING_PAUSED` (recommendation, cross-sell
 and upsell refused because the retailer is upset; ADR-018)
 
+Order codes added with M5 (raised by the order service): `DRAFT_NOT_FOUND`, `LINE_NOT_FOUND`,
+`ORDER_NOT_FOUND`, `EMPTY_DRAFT`, `INVALID_TRANSITION` (409, with `from`/`to`), `ORDER_NOT_CONFIRMED`,
+`ALREADY_SUBMITTED`, `IDEMPOTENCY_CONFLICT`, `OUT_OF_STOCK`, `NOT_STOCKED`, `BELOW_MOQ`, `INVALID_UNIT`,
+`OMS_REJECTED`, `PROVIDER_TIMEOUT` (503, retryable; resubmit with the same key). A failed submission
+returns `status: FAILED` with a `failure_code` rather than an error, so the draft state persists.
+
 ## 13. LLM tool contract guidance
 
 Expose a small, bounded tool set to the agent, backed by the APIs above:
