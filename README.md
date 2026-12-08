@@ -26,7 +26,7 @@ interprets and talks (ADR-001).
 | M7 Campaigns, call sessions, follow-ups | Done |
 | M8 Agent orchestrator, text channel | Done |
 | S1 Model adapters (Gemini/OpenAI/Anthropic/SLM, `BRAIN` switch) | Done; Gemini live round trip confirmed (`pytest -m live tests/live`) |
-| S2 Sarvam STT/TTS spike (contract note, live probe, ADR-020 proposed) | Done; 10 languages measured (`scripts/probe_sarvam.py`) |
+| S2 Sarvam STT/TTS spike (contract note, live probe, ADR-020 accepted) | Done; 10 languages measured (`scripts/probe_sarvam.py`) |
 | M9 onwards | Not started |
 
 ## Layout

@@ -2,7 +2,7 @@
 
 **Scope:** the two Sarvam APIs the Voice Gateway (M11) would use: realtime streaming
 speech-to-text and streaming text-to-speech, both over WebSocket (ADR-017). Sarvam is still
-the *candidate* provider (ADR-012). The provider choice is a new ADR after this spike.
+the chosen provider (ADR-020, accepted 2026-12-08; ADR-012 named it as the candidate).
 
 Written from Sarvam's official docs, read on 2026-12-08 (sources at the end). Items marked
 **UNCONFIRMED** are not stated in those pages. Items marked **LIVE** were checked with

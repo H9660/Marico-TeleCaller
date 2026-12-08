@@ -1,7 +1,7 @@
 # Architecture Decision Records (ADRs)
 
 **Project:** Marico AI General Trade Telecalling Agent\
-**Status:** ADR-001 to ADR-019 accepted; ADR-020 proposed (2026-12-08)\
+**Status:** All ADRs accepted (2026-12-08)\
 **Version:** 0.2
 
 This file records material architectural choices, their context, and
@@ -826,7 +826,7 @@ the **whole pipeline** on one or the other, not mixing them. Cost per call matte
 
 ## ADR-020: Sarvam for streaming speech-to-text and text-to-speech
 
-**Status:** Proposed (awaiting owner acceptance)
+**Status:** Accepted
 **Date:** 2026-12-08
 
 ### Context
@@ -877,12 +877,12 @@ languages. Spike S2 read Sarvam's docs and measured the service live
 ------------------------------------------------------------------------
 ## Open items after acceptance
 
-ADR-001 to ADR-019 are accepted; ADR-020 is proposed. These implementation-level items remain
+All ADRs above are accepted. These implementation-level items remain
 open and are tracked in `docs/implementation/implementation-plan.md`
 §7:
 
 - [x] Prototype calling mode: browser first, then Exotel (architecture §7).
-- [ ] Selected STT/TTS provider and measured Hindi performance (measured in spike S2; Sarvam proposed in ADR-020, awaiting acceptance).
+- [x] Selected STT/TTS provider and measured Hindi performance: Sarvam (ADR-020), measured in spike S2.
 - [x] Whether the provider supports immediate playback stop and generation cancellation: no cancel message; closing the TTS socket stops it (measured 36–57 ms). See ADR-020.
 - [x] Unit/box/carton conversion source: none in the workbook; the agent clarifies with the retailer (ADR-007).
 - [ ] Exact order schema and submission destination for the distributor system.
