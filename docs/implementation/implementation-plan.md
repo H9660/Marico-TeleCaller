@@ -1,0 +1,519 @@
+# Implementation Plan — Marico AI General Trade Telecalling Agent
+
+**Status:** Draft for review
+**Version:** 0.3 (owner decisions of 2026-12-08 applied, including D-4 and D-7; see §7.0)
+**Date:** 2026-12-08
+**Inputs:** `Marico_Candidate_Challenge (002).pdf`, `functional_requirements.md`, `non_functional_requirements.md`, `architecture.md`, `ADR.md`, `api_design.md`, `Marico_Synthetic_Data.xlsx`
+
+This plan does not change any architectural decision. Where documents conflict with each other or with the supplied data, the conflict is listed in §7 with the default this plan will follow until the owner decides.
+
+---
+
+## 1. Summary
+
+We will build a **modular monolith** (Python/FastAPI and PostgreSQL, per ADR-010/011). It runs an outbound sales conversation as a streaming **STT → LLM → TTS** pipeline (ADR-012). Audio arrives on two paths that share one **Voice Gateway** and one **Agent Orchestrator**: the browser over **WebRTC** (via LiveKit or Pipecat), and the phone through **Exotel's bidirectional WebSocket** stream (§5.1). All business truth stays in backend services: retailer identity, inventory, units, order state, confirmation and submission (ADR-001/003/004/005). The LLM (Gemini, per NFR §10) interprets speech and calls a small set of bounded tools.
+
+Delivery is ordered so that the riskiest business correctness work comes first and can be tested without any voice or LLM: data, units, orders and inventory. Next comes a **text-channel agent**, which makes the `Call_Scenarios` suite runnable. Voice comes after that, then telephony.
+
+Critical path to a demo: **M1 → M2 → M3 → M4 → M5 → M8 → M9 → M11**.
+
+---
+
+## 2. Document and decision status
+
+**All 17 ADRs are Accepted** (owner decision, 2026-12-08) and are binding for this plan. Notes that still apply:
+
+| ADR | Title (short) | Note for implementation |
+|---|---|---|
+| 002 | `Call_Scenarios` are tests, not tools | The workbook sheet (19 scenarios) is ground truth (§7.0) |
+| 004 | Backend order state machine | Has gaps; see C-8 |
+| 007 | Colloquial units via explicit catalogue mappings | No conversions in the data; the agent clarifies (§7.0) |
+| 013 | Interrupted output treated as unplayed | Context text is ambiguous; see C-9 |
+| 014 | Design for 500k/day; Exotel AgentStream | The Exotel decision is embedded here; see C-6 |
+| 016 | Internal order format + distributor mapping | Binding for the *internal* format; the external schema is unknown (C-4) |
+| 017 | WebRTC (browser) + Exotel WebSocket (phone) behind one Voice Gateway | Summarised in §5.1; LiveKit vs Pipecat still open (D-16) |
+
+The open items that remain after acceptance are listed at the end of `ADR.md` and mapped to milestones in §7.2.
+
+---
+
+## 3. What the prototype must demonstrate
+
+From the challenge (Part B, §4, §6, §7). These are the plan's top-level acceptance targets:
+
+1. An end-to-end outbound conversation: initiate → identify → converse in the preferred language → discover need → recommend → capture → validate → read back → explicit confirm → structured order record.
+2. Exception handling: objection, callback, complaint, human escalation.
+3. Live handling of the six surprise scenarios: Hindi→English switch, out-of-stock request, previous-order complaint, mid-way quantity change, "10 boxes vs 10 pieces", and refusal with agreement to a callback.
+4. Written deliverables B–E: architecture, a 5 lakh/day scale roadmap, business logic (when to call / what / how much / when to cross-sell / when to escalate), business impact, and the production roadmap.
+
+The evaluation weights a *functioning agent* over UI polish ("A visually impressive interface should not compensate for a non-functional agent"). The UI is therefore kept minimal and functional.
+
+---
+
+## 4. Module map (modular monolith)
+
+One deployable FastAPI application. Each module exposes a `service` interface (plain Python functions or classes with typed Pydantic I/O). Modules do not read each other's tables. The agent reaches business modules **only through the tool registry**.
+
+| Module | Responsibility | Requirements / ADRs | Depends on |
+|---|---|---|---|
+| `core` | Config (env), DB session, clock (real current date at runtime, injectable/pinned in tests — D-4), ID generation, error model, structured logging, correlation IDs | NFR-28, 34–36, 40 | — |
+| `ingestion` | Load the workbook into PostgreSQL idempotently; data-quality report | §4 business rules, NFR-41 | `core` |
+| `catalogue` | Products, pack sizes, prices; spoken-name → SKU candidate resolution | FR-06, FR-09, CS12 | `core` |
+| `retailers` | Profile, preferences, distributor mapping, purchase history, context bundle | FR-02, FR-07, NFR-04 | `core` |
+| `inventory` | Mapped-distributor stock lookup, quantity check, revalidation, (simulated) allocation on submit | FR-10, ADR-008 | `core`, `retailers` |
+| `units` | Numeral lexicon (e.g. "das" = 10), unit aliases, SKU-specific conversion, clarification signals | FR-09, ADR-007 | `catalogue` |
+| `orders` | Draft, versioned state machine, validation, pricing (billing price), confirmation, idempotent submission, canonical order record, distributor adapter (mock OMS) | FR-11–13, ADR-004/005/016 | `catalogue`, `inventory`, `units` |
+| `recommendations` | Replenishment scoring, suggested quantity, cross-sell/upsell, out-of-stock alternatives, reason codes | FR-07, FR-08, ADR-006 | `retailers`, `catalogue`, `inventory` |
+| `campaigns` | Campaigns, eligibility (DND, window, due-ness), call attempts (max 3), call sessions, durable job table, worker, outcomes | FR-01, FR-16, ADR-003/009 | `retailers` |
+| `followups` | Callbacks (date+time), escalations, do-not-call updates, market-insight notes | FR-14, FR-15, CS16, CS19 | `campaigns` |
+| `language` | `LanguageManager`: per-call language state, detection, switching policy | FR-03, ADR-015 | `core` |
+| `agent` | Conversation state, policy/prompts, LLM adapter (Gemini), tool registry, guardrails, transcript | FR-04, ADR-001/002/013 | All business modules (via tools), `language` |
+| `voice` | **Voice Gateway**: audio sessions, buffering, format conversion (resampling/codec), VAD/turn detection, interruptions (barge-in), latency timing. Two transports behind one interface: **browser WebRTC** (via LiveKit or Pipecat) and **Exotel WebSocket** (Exotel message protocol and audio format handled here). Provider-neutral STT/TTS adapters (Sarvam candidate, over WebSockets where supported). | FR-04, ADR-012/013, NFR-01–05/10/42, §5.1 | `agent` |
+| `telephony` | Exotel **call control** only: outbound call initiation, webhooks (signature, dedupe), provider-call-ID → session mapping. Media is not handled here; it goes to the Voice Gateway's Exotel transport. | FR-01, ADR-014 | `campaigns`, `voice` |
+| `analytics` | Campaign/call metrics and filters (SQL over Postgres) | FR-18, NFR-37 | read-only over other modules' data |
+| `api` / `web` | HTTP routers; minimal operator/demo page | api_design.md | services |
+
+**Dependency rules** (checked in review; optionally enforced later with an import-lint test):
+
+- `agent` imports only the `tools` facade, never repositories or SQL.
+- `voice` and `telephony` never import business modules; they talk to `agent` only.
+- Tool schemas shown to the LLM **never take `retailer_id` or `distributor_id`**. Both are injected from the server-side call session (ADR-003, NFR-25).
+
+---
+
+## 5. External integrations
+
+None of these contracts are written down in the repo docs. **No adapter is built against an assumed wire format.** Each integration gets a spike whose output is a short contract note under `docs/integrations/`, written from the provider's official documentation, before its adapter milestone starts. Every adapter has an in-repo **fake** with the same interface, used by all automated tests.
+
+| Integration | Role | What the docs fix | Unknown / to confirm in spike | Isolation | Spike |
+|---|---|---|---|---|---|
+| **Gemini API** | LLM: intent, entities, tool selection, verbalisation | "Initially use Gemini API" (NFR §10); STT→LLM→TTS, not native speech-to-speech (ADR-012) | Model choice; function-calling behaviour; streaming time-to-first-token; Hindi/Hinglish quality; rate limits; cost | `LLMAdapter` (send messages + tools, stream text, cancel) | S1 |
+| **Sarvam** (candidate) | Streaming STT, TTS, language metadata | Candidate only, "subject to a proof of concept" (arch §4.3, ADR-012) | WebSocket streaming APIs (preferred per ADR-017) and which features have them; language coverage (the data has **10 languages**, incl. Assamese and Odia); confidence/language-ID fields; TTS cancellation; latency; cost | `STTAdapter`, `TTSAdapter`, `VAD` | S2 |
+| **Exotel** | Outbound PSTN call + bidirectional media | AgentStream WebSocket + Voicebot applet (ADR-014); webhooks to `/webhooks/telephony/events` (api_design §5) | Call-initiation API, media frame format/codec/sample rate, event names, signature scheme, sandbox/approved numbers, concurrency limits. The ADR-014 link is mangled. | `TelephonyAdapter` (call control, webhooks) in `telephony`; `ExotelTransport` (bidirectional WebSocket audio) in the Voice Gateway | S3 |
+| **Distributor OMS** | Destination of confirmed orders | Internal order format sample (ADR-016); minimum PDF fields | **Entire external schema and transport** (FR open question left unanswered) | `DistributorOrderAdapter`. The prototype implementation is a **mock OMS** that persists the canonical record and returns an ack. | none (blocked on owner) |
+| **LiveKit or Pipecat** | Browser WebRTC media transport, connection setup, STUN/TURN | WebRTC for the browser path (ADR-017) | **Which of the two** (D-16); whether it runs inside the FastAPI process; how raw audio frames are exposed to our gateway; hooks for stopping playback; TURN needs outside localhost; Windows dev support; licence/cost | `BrowserTransport` interface in the Voice Gateway | S4 |
+| **Browser** | Prototype "call" (mic/speaker) | WebRTC via the chosen framework (§5.1) | — | Minimal client page using the framework's browser SDK | S4 |
+
+### 5.1 Voice transport decision (ADR-017, accepted 2026-12-08; resolves D-7)
+
+Two audio paths share one Agent Orchestrator:
+
+1. **Browser.** The browser streams microphone audio to the backend over **WebRTC** and receives the generated speech back. **LiveKit or Pipecat** manages real-time media transport, connection establishment and STUN/TURN. Streaming is low-latency and bidirectional.
+2. **Telephone.** **Exotel's bidirectional WebSocket audio streaming** carries the customer's audio in and the generated speech out over the live call. No WebRTC on this path. Exotel-specific audio formats and WebSocket messages are handled in the **Voice Gateway**.
+3. **Common backend.**
+   - The Voice Gateway owns audio sessions, buffering, format conversion and interruptions.
+   - STT/TTS providers (e.g. Sarvam) are reached over WebSockets where supported.
+   - The LLM is called through streaming APIs, so responses are generated incrementally.
+   - Both paths route to the same Agent Orchestrator.
+   - Conversation management, language detection, product/inventory lookups and order processing stay internal modules of the monolith. None is deployed as a separate microservice.
+
+Implementation guardrails that follow from this decision and from ADR-001/010:
+
+- **LiveKit/Pipecat is used for transport only.** Both are full voice-agent frameworks with their own pipelines, LLM integration and interruption handling. Per the decision, interruptions belong to our Voice Gateway, and conversation and business logic belong to our orchestrator. Their LLM/tool/agent features are not used for business behaviour. Reusing their VAD or turn detection *inside the gateway* is allowed if S4 shows it saves effort, but it stays behind our interfaces.
+- **One gateway, two transports.** `BrowserTransport` (WebRTC) and `ExotelTransport` (WebSocket) each turn their wire format into the same internal audio frames and control events (start, audio, stop, hang-up), and back. Everything downstream of the gateway (STT, turn handling, barge-in, orchestrator, TTS) is transport-agnostic and tested once.
+- **Exotel's wire format is not guessed.** `ExotelTransport` is built only from the S3 contract note.
+- **Deployment stays one deployable where possible.** S4 must show whether the chosen framework runs inside the FastAPI process. LiveKit needs a LiveKit server (self-hosted or LiveKit Cloud) as external media infrastructure; that is acceptable as a provider, like Exotel, but our code stays in the monolith. If either option forces business modules into a separately deployed service, it conflicts with ADR-010 and must be flagged before adoption.
+
+---
+
+## 6. Synthetic data findings
+
+Profiled from `docs/Marico_Synthetic_Data.xlsx`. These facts drive several decisions below.
+
+| Sheet | Rows | Notes |
+|---|---|---|
+| Retailer_Master | 100 | IDs `R001–R100`; 10 distributors `D001–D010` × 10 retailers each; 10 languages (Hindi 30, Tamil 15, Gujarati/Marathi/Telugu 10, Kannada/Malayalam/Bengali/Odia/Assamese 5); segments `Low/Medium/High/Rural / Semi-urban`; `Synthetic_Contact_ID` = `TEST-0001…` (not phone numbers) |
+| Product_Master | 20 | `P001–P020`; `Selling_Unit` ∈ {piece, 1-litre pack, 5-litre pack, sachet}; extra column `MOQ_Units` (all = 1); **no box/carton/case conversion anywhere** |
+| Purchase_History | 1,000 | Exactly 10 SKUs per retailer, **one row per retailer-SKU** (a summary, not a transaction log); dates 2026-10-06..2026-11-13; `Order_Date + Days_Since_Last_Order` = **2026-11-20** for every row |
+| Distributor_Inventory | **200** (README says 100) | Full 10 × 20 grid; 141 Available / 43 Low stock / 16 Out of stock (all 16 have 0 units; status and quantity are consistent); all `Last_Updated` = 2026-11-20 |
+| Retailer_Preferences | 100 | Language matches Retailer_Master for all rows; calling windows are 2-hour IST strings; `Cross_Sell_Opportunity` has 5 categorical values; **DNC = Yes for R001, R025, R082** |
+| Call_Scenarios | **19** (`CS01–CS19`; PDF and README say 20) | Columns are only ID / Name / Setup / Expected behaviour / Pass criteria. **No retailer, initial data, utterances, or expected tool calls.** |
+
+No blanks, no orphan foreign keys, and no duplicate keys were found.
+
+---
+
+## 7. Conflicts, gaps and assumptions
+
+### 7.0 Resolved by the owner (2026-12-08)
+
+| # | Item | Resolution | Docs updated |
+|---|---|---|---|
+| C-1 | Box/carton conversion was said to be in `Selling_Unit`, but the workbook has none | **The agent clarifies with the retailer.** For box/carton/case/peti it asks for the quantity in the SKU's selling unit. If the retailer states the pack content, the backend multiplies and the result is read back. That mapping is per-call only and never stored. No conversion table is built. | ADR-007, FR-09 (+ open-question answer), api_design §9 `resolve-unit` |
+| C-2 | `api_design.md` used non-workbook ID/value formats | **Workbook formats everywhere**: `R001`, `D001`, `P001`, `Hindi`, `Kirana`, `Low`, `piece`. Language is mapped to a code (e.g. `hi`) only inside the `language` module. | api_design (all examples) |
+| C-3 | The PDF "Sharma ji" retailer (R001) is DNC | Illustrative only; no action. Demo retailers are still chosen from eligible rows. | — |
+| C-10 | Tools missing for CS12/15/16/19 and FR-08; no "add more" semantics | Tools added: `find_products`, `record_recommendation_response`, `set_do_not_call`, `record_market_insight`, `end_call`. `update_order_draft` gets `mode: set|add` (backend computes "add"). PUT requires `expected_version`. Endpoints back each tool; no tool argument carries `retailer_id`/`distributor_id`. | api_design §7, §10, §12, §13 |
+| C-11 | Scenario count: 19 in the sheet vs 20 in the PDF/README | **The `Call_Scenarios` sheet is ground truth** (CS01–CS19). The PDF surprise scenarios are tested in addition. | ADR-002, FR-17 |
+| D-1 | ADR acceptance | **All ADRs accepted.** | ADR.md header + open-items list |
+| D-2 | Box/case conversion source | Same as C-1 | — |
+| D-4 | As-of date for recency calculations | **Use the current date.** `days_since_last_order` = today (IST) − `Order_Date`; the stored `Days_Since_Last_Order` column (relative to 2026-11-20) is not used at runtime. The clock stays injectable, so tests pin a fixed date. Consequences are in A-9, A-10 and D-15. | Plan only |
+| D-7 | Browser audio transport | **WebRTC via LiveKit or Pipecat for the browser; Exotel bidirectional WebSocket for phone; one shared Voice Gateway and Agent Orchestrator** (§5.1). The LiveKit vs Pipecat choice is open (D-16). | **ADR-017** (accepted); plan §5.1 |
+
+### 7.1 Open conflicts (document vs document, or document vs data)
+
+| # | Conflict | Sources | Default in this plan (until decided) |
+|---|---|---|---|
+| C-4 | **Order format:** the ADR-016 sample (`product_id`, `unit: packets/cartons`, `delivery_date`) lacks the PDF-mandated `distributor_id`, `order_value`, `confirmation_status`. "cartons" also contradicts ADR-007 canonical units, and nothing in the FRs captures a delivery date. | PDF Part D, ADR-016, FR-13, FR-09 | Canonical internal record = superset satisfying the PDF (see M5). `unit` = SKU `Selling_Unit`. `delivery_date` is nullable and not asked for unless D-3 says otherwise. The external payload waits for the OMS schema. |
+| C-5 | **Redis and an event bus** appear in the architecture diagram; ADR-010/011 say add Redis only when justified and queues "as scale demands". NFR-45 still requires durable campaign jobs. | arch §3, ADR-009/010/011, NFR-45 | No Redis in the prototype: active session state is in-process, and business state lives in Postgres. Durable jobs use a **Postgres job table** (`FOR UPDATE SKIP LOCKED`), which keeps ADR-009's async separation without new infrastructure. |
+| C-6 | **Exotel decision is embedded in ADR-014 (the scale ADR)**, its doc link is corrupted, and FR-01 links only a pricing page. | ADR-014, FR-01, arch §7 | Treat Exotel as the intended provider but not contract-ready. Recommend moving it into its own ADR after spike S3. |
+| C-7 | **Disconnect persistence:** FR-16 says persist call metadata and outcomes; NFR-17 says that with insufficient data "it should not be persisted". | FR-16, NFR-17 | Always persist the **call record and outcome** (e.g. `DISCONNECTED`). Never persist an ambiguous fragment as an order line, and never confirm or submit. An open draft is closed as not-submitted (see C-8). |
+| C-8 | **Order state machine gaps:** `EMPTY` exists in ADR-004, but the create-draft API returns `DRAFT`. There is no transition for stock changing at submission (ADR-008 says "submission failure requiring retailer confirmation of a revised order"), no change after `CONFIRMED`, and no disconnect/abandon state. | ADR-004, arch §6, api_design §9 | Implement ADR-004's states exactly. Create returns `EMPTY`. A stock change at submit → `FAILED` with `INSUFFICIENT_STOCK`, after which the agent builds a **new draft version** that needs a new read-back. Disconnect → `CANCELLED` with `reason=DISCONNECTED`. Any extra states (e.g. `REQUIRES_REVALIDATION`, which the architecture permits) are added only with owner approval. |
+| C-9 | **ADR-013 context vs decision:** the context talks about not storing *customer* audio up to a barge-in; the decision is about *agent* output being unplayed. | ADR-013 | Implement the decision: agent text that was not played is not treated as heard. The prototype stores **no raw audio** at all (ADR-011 makes it optional), so the customer-audio point is satisfied trivially. |
+| C-12 | **`api_design` passes `retailer_id` in request bodies** (`/recommendations`, `/callbacks`, `/escalations`) alongside `call_session_id`, while ADR-003 says identity comes from the session. | api_design §8, §10, ADR-003 | Derive from the session. If `retailer_id` is supplied it must match the session, otherwise `CALL_SESSION_NOT_FOUND`/403. |
+
+### 7.2 Missing information: decisions needed from the owner
+
+| # | Question | Blocks | Proposed default if no answer |
+|---|---|---|---|
+| D-3 | Distributor order schema and transport; is `delivery_date` required, and from where? | Real OMS integration (post-prototype) | Mock OMS; `delivery_date = null` |
+| D-5 | "When to call" rule (a challenge deliverable). FR-01 only says "eligible". | M7 | See M7 proposed rule |
+| D-6 | Calling-window enforcement in demos (windows are 10:00–19:00 IST slots). May an operator "call now" outside the window? DND is never overridable. | M7 | Operator override for window only, logged |
+| D-8 | Languages in scope for the demo; fallback when STT/TTS doesn't support a retailer's language (e.g. Assamese) | M10, M11 | Must: Hindi, English, Hinglish code-switch. Others as S2 confirms. Unsupported → offer Hindi/English and record a fallback. |
+| D-9 | May the agent quote the distributor billing price to a retailer, or MRP only? (FR-06 "subject to applicable business rules": no rules are given) | M8 | Quote MRP and order value; billing price used only for totals. Confirm. |
+| D-10 | Transcript retention: store text transcripts in the prototype? (NFR-31, ADR-011) | M8 | Text transcripts in Postgres behind `STORE_TRANSCRIPTS` (default on for the demo); no audio |
+| D-11 | Callback without a time, or "after 5 PM" (CS02). FR answer: date+time field only. | M7 | Agent must obtain or confirm a concrete date+time; relative phrases are resolved by the backend against the IST clock and read back |
+| D-12 | Does a submitted prototype order decrement the stock snapshot? | M5 | Yes: decrement inside the submit transaction with a row lock (simulated allocation), so a second order in the same demo cannot exceed stock. The snapshot origin is kept for audit. |
+| D-13 | Real Exotel test numbers: who consents, and where is `Synthetic_Contact_ID` mapped to a real test number? | M13 | Mapping only in env/secret config, never in the DB or repo |
+| D-14 | Meaning of "500,000 outlets/day": attempts or connected calls (ADR-014) | M15 | Model both |
+| D-15 | **Inventory staleness**, raised by D-4. FR-10 says to act on "insufficient or stale" inventory. With the current date as the reference, every snapshot (`Last_Updated` 2026-11-20) is already 18+ days old and grows older daily, so any staleness threshold would make all stock unorderable. | M3, M5 | No staleness threshold in the prototype. The snapshot is treated as current stock (the workbook README calls it "the current synthetic stock snapshot"). `snapshot_at` is still returned and logged, and revalidation at submit still happens. A configurable `INVENTORY_MAX_AGE_DAYS` is left unset. |
+| D-16 | **LiveKit or Pipecat** for browser WebRTC (§5.1) | M11 | Leaning **Pipecat**, if S4 confirms it can serve browser WebRTC from inside our Python process without an extra media server. That keeps one deployable (ADR-010). LiveKit is the fallback if Pipecat's WebRTC proves unreliable; it needs a LiveKit server (self-hosted or Cloud). |
+
+### 7.3 Working assumptions adopted by this plan (all reversible)
+
+- A-1. Time zone for all windows and callbacks is IST (`Asia/Kolkata`).
+- A-2. Quantity is always an integer count of the SKU's `Selling_Unit`, ≥ `MOQ_Units`.
+- A-3. "N litres" for a litre-packed SKU converts to packs only when the SKU is resolved and N divides evenly by the pack size. Per the workbook README, "Saffola Gold, 10 litres" with no pack mentioned → P006 × 10. The read-back says "10 one-litre packs" so the retailer can correct it. If history or the utterance points to 5 L packs, the agent asks.
+- A-4. "Dozen/darjan" is a numeric multiplier (12), not a pack mapping. Box/carton/peti are pack units and always need clarification (C-1, resolved).
+- A-5. Identity check before any personalised disclosure: the greeting confirms the shop/owner name first. If the person denies being the retailer, no history is disclosed (CS15) and the call ends with outcome `WRONG_PERSON`.
+- A-6. Never offer, promise or apply a discount (CS08). Discount requests are declined politely and may be escalated as `UNSUPPORTED_REQUEST`.
+- A-7. At most **one** cross-sell/upsell suggestion per call (FR-08 "limited", CS14 "one relevant"), offered after the primary lines and before read-back, and never during a complaint, callback or "busy" flow.
+- A-8. Max 3 call attempts, configurable by env (ADR-003, arch §4.1).
+- A-9. With the current date (D-4), recency values grow every day. As of 2026-12-08 every SKU is at least 25 days since its last order, so far more SKUs cross the "due" threshold than the stored column suggests, and the ranking (not the threshold) does most of the work. Thresholds in M6/M7 are calibrated against the live date and stay in config.
+- A-10. Runtime uses the real clock. Every automated test pins the injected clock to a fixed date, so results stay deterministic (NFR-41). Golden files record that pinned date.
+
+---
+
+## 8. Milestones
+
+Sizes are relative effort (S ≈ ½–1 day, M ≈ 1–3 days, L ≈ 3–5 days) for one engineer and are only indicative.
+
+```mermaid
+flowchart LR
+    S[M0 Spikes and decisions] --> M8
+    S --> M11
+    S --> M13
+    M1[M1 Skeleton] --> M2[M2 Data and ingestion]
+    M2 --> M3[M3 Catalogue, context, inventory]
+    M3 --> M4[M4 Units and quantities]
+    M4 --> M5[M5 Orders]
+    M3 --> M6[M6 Recommendations]
+    M2 --> M7[M7 Campaigns, sessions, follow-ups]
+    M5 --> M8[M8 Text-channel agent]
+    M6 --> M8
+    M7 --> M8
+    M8 --> M9[M9 Scenario suite]
+    M8 --> M10[M10 Language manager]
+    M8 --> M11[M11 Voice Gateway and browser WebRTC]
+    M10 --> M11
+    M11 --> M12[M12 Reliability and failure modes]
+    M11 --> M13[M13 Exotel WebSocket transport and call control]
+    M7 --> M14[M14 Reporting and console]
+    M9 --> M15[M15 Deliverables and demo]
+    M12 --> M15
+```
+
+M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/M7 tools stubbed and added as they land.
+
+---
+
+### M0 — Spikes and owner decisions (S–M, throwaway code only)
+
+**Goal:** remove unknowns that would otherwise force us to invent contracts.
+
+- **S1 Gemini:** streaming responses with function calling over the 17 tools; Hinglish prompts; time-to-first-token; cancelling a stream mid-generation.
+- **S2 Sarvam:** WebSocket streaming STT/TTS for Hindi and English (plus whatever other languages are available); which features are WebSocket vs REST only; language-ID/confidence fields; TTS stop/cancel; input/output audio formats and sample rates; latency.
+- **S3 Exotel:** read the AgentStream / bidirectional streaming and Voicebot docs. Record the call-initiation API, the WebSocket message types and sequence, audio encoding/sample rate/frame size, how to send audio back and clear queued playback (for barge-in), events, auth/signature, and sandbox constraints.
+- **S4 LiveKit vs Pipecat (D-16):** for each, a browser mic → backend → speaker echo loop with a stop-playback action. Measure round-trip latency. Check whether it runs inside the FastAPI process, how raw audio frames reach our gateway, STUN/TURN needs beyond localhost, and Windows dev support.
+- Owner answers the open items D-3 … D-16, or explicitly accepts the defaults.
+
+**Deliverables:** `docs/integrations/{gemini,sarvam,exotel,webrtc}.md` (contract notes with links to the official docs). Updates: ADR-017 amended with the LiveKit/Pipecat choice; a new ADR for the STT/TTS provider choice.
+**Acceptance:** each contract note lists endpoints/messages actually used, auth, limits, and the measured latencies. No later milestone references an undocumented provider field.
+**Spike code stays out of `backend/`.**
+
+### M1 — Project skeleton (S)
+
+**Scope:** `backend/` package layout per §4; FastAPI app with `/healthz`; settings via env (`.env.example` filled, secrets never committed, NFR-28); Docker Compose with PostgreSQL; Alembic; structured JSON logging with correlation-ID middleware; standard error envelope (api_design §12); injectable clock; pytest + coverage; lint/format; fill `README.md` and `.gitignore`.
+**Acceptance:**
+- `docker compose up` starts the app and Postgres; `/healthz` reports DB connectivity.
+- `pytest` runs green with a DB-backed integration test and a pure unit test.
+- Every log line carries `correlation_id`; a test asserts that the error envelope shape matches api_design §12.
+
+### M2 — Schema and workbook ingestion (M)
+
+**Scope:** tables for the 5 business data sheets. `Call_Scenarios` is read as the ground-truth test source, not runtime data (ADR-002). Also a cross-sell-opportunity → SKU-set mapping config (versioned) and a language-name → code map. No unit-conversion table, because there are no conversions (ADR-007). Idempotent loader `scripts/load_workbook.py`. Data-quality report that checks the README claims against reality (§6).
+**Acceptance:**
+- Loading twice yields identical row counts: 100 / 20 / 1,000 / 200 / 100.
+- FK integrity: every history SKU/retailer exists, every retailer's distributor has 20 inventory rows.
+- The report flags the known discrepancies against the README (200 vs 100 inventory rows, 19 vs 20 scenarios). The sheet wins.
+- Cross-sell mapping covers all 5 `Cross_Sell_Opportunity` values. "No clear opportunity" → empty set.
+
+### M3 — Catalogue, retailer context, inventory (M)
+
+**Scope:**
+- `catalogue.find_products(text)` returns ranked candidates with pack sizes (brand/name/pack aliases such as "chhoti bottle", "500 wala"). Ambiguity is returned as several candidates, never silently picked (CS12).
+- `retailers.get_context(call_session_id)` returns a minimal bundle aligned to workbook fields (C-2).
+- `inventory.check(distributor_id, sku_id, qty)` → `AVAILABLE | INSUFFICIENT_STOCK(available) | OUT_OF_STOCK`, using the **mapped** distributor only.
+
+**Acceptance:**
+- "Parachute small bottle" returns ≥ 2 candidates (P002/P004/P005), and "Parachute 500 ml" returns P001 uniquely.
+- The inventory check for a retailer of D005 on P006 returns `OUT_OF_STOCK`, and the same SKU for a D001 retailer returns `AVAILABLE`.
+- The context bundle exposes no field absent from the workbook.
+- Context retrieval is one round-trip, with independent reads run concurrently (NFR-04/06).
+- `days_since_last_order` is computed as clock date (IST) − `Order_Date` (D-4). With the clock pinned to 2026-11-20 it equals the stored column for all 1,000 rows, which is a cross-check test.
+- Inventory responses include `snapshot_at`, and no staleness rejection is applied (D-15).
+
+### M4 — Quantity and unit resolution (M) — ADR-007
+
+**Scope:**
+- Numeral lexicon: Hindi/Hinglish and English first ("ek…sau", "dedh", "dhai", "darjan"); other languages are added as data after M0/D-8.
+- Unit aliases: piece/pcs/nag, packet, sachet, litre/liter, box/dabba, carton, peti, case.
+- Resolver returns `RESOLVED(qty, selling_unit, resolution_meta)` or `NEEDS_CLARIFICATION(reason_code)`, e.g. `UNIT_MAPPING_NOT_FOUND`, `QUANTITY_AMBIGUOUS` ("a few more than last time", CS11), `SKU_AMBIGUOUS`.
+- Box/carton/case/peti always return `UNIT_MAPPING_NOT_FOUND` along with the SKU's selling unit, so the agent can ask "kitne pieces?". A retailer-stated pack content (`retailer_stated_units_per_pack`) is multiplied by the backend and returned with `unit_resolution=RETAILER_STATED` and `requires_read_back=true` (api_design §9).
+- "Same as last time" resolves from the history `Last_Order_Quantity_Units` and is always read back.
+
+**Acceptance** (table-driven tests):
+- "10 boxes" of any SKU → `UNIT_MAPPING_NOT_FOUND`, while "10 pieces" → 10 piece. "2 boxes" + stated "24 per box" → 48 piece with `RETAILER_STATED`. Nothing is written to catalogue data.
+- "das" → 10.
+- "10 litre Saffola Gold" → P006 × 10 with resolution metadata (A-3); "7 litre" of a 5 L-only request → clarification.
+- A truncated utterance "Saffola 5…" → `NEEDS_CLARIFICATION` (NFR-17).
+- Zero, negative or non-integer quantities are rejected.
+
+### M5 — Order service and state machine (L) — ADR-004/005/008/016
+
+**Scope:**
+- Draft lifecycle per ADR-004 (C-8 defaults); optimistic versioning; `set|add` line updates (C-10).
+- Validation: SKU, unit, quantity ≥ MOQ, mapped distributor, stock, price present → line-level error codes.
+- Order value uses `Distributor_Billing_Price_INR` only.
+- Read-back summary is bound to `draft_version`. `record_confirmation(expected_version)` rejects stale versions (`DRAFT_VERSION_CONFLICT`).
+- `submit(idempotency_key)` revalidates stock, decrements it in the same transaction (D-12), writes the canonical order record, and calls `DistributorOrderAdapter` (mock OMS). A repeated key returns the original result.
+- **Canonical order record** (internal, versioned `schema_version`): `order_id, retailer_id, distributor_id, call_session_id, items[{sku_id, product_name, pack_size, quantity, selling_unit, unit_price_inr, line_value_inr, unit_resolution}], order_value_inr, price_basis, confirmation{status, confirmation_id, draft_version, confirmed_at}, submitted_at, delivery_date(null)`. This covers every PDF-mandated field (C-4).
+
+**Acceptance:**
+- Every transition not in the ADR-004 diagram is rejected (exhaustive transition test).
+- 10 → 15 change yields a single line of 15 (CS04).
+- A change after read-back invalidates the confirmation and requires a new read-back (CS17).
+- Submitting without a confirmation, or with a stale version → error, no order.
+- The same idempotency key submitted N times concurrently → exactly 1 order (NFR-13, target 0 duplicates).
+- Stock reduced between confirm and submit → `FAILED/INSUFFICIENT_STOCK`, no order.
+- Invariant check: no submitted line exceeds the stock at submit time; every order matches its confirmed draft version 100%.
+
+### M6 — Recommendations and cross-sell (M) — ADR-006/008
+
+**Proposed rules** (thresholds in config; to be calibrated and documented as the "Business logic" deliverable):
+
+- **Replenishment due-ness per SKU:** `est_cycle_days = 30 × Last_Order_Quantity_Units / max(Average_Monthly_Quantity_Units, 1)`; `due_ratio = days_since_last_order(current date) / est_cycle_days`. Candidate if `due_ratio ≥ 0.8` (to be recalibrated for the live date, A-9).
+- **Rank:** `due_ratio` descending, then preferred brand, then average monthly quantity.
+- **How much:** `suggested_qty = max(MOQ, round(Average_Monthly_Quantity_Units × Purchase_Frequency_Days / 30))`, capped at available stock. Always flagged `quantity_is_suggestion_only`.
+- **Cross-sell/upsell:** from the `Cross_Sell_Opportunity` mapping (e.g. "Parachute 200 ml to 500 ml trade-up" = P002 → P001), only in-stock SKUs and not already in the draft; at most one per call (A-7).
+- **Out-of-stock alternative (CS03):** same product at a different pack size first, then the same brand and category, then the same category; in stock only.
+- Every item carries a `reason_code` and a short, explainable reason.
+
+**Acceptance:**
+- No recommendation is ever for a 0-stock SKU at the retailer's mapped distributor (property test across all 100 retailers).
+- Golden-file outputs for 5 fixed retailers are stable.
+- Output is deterministic for a pinned clock date (A-10).
+- A retailer with "No clear opportunity" gets no cross-sell.
+
+### M7 — Campaigns, call sessions, follow-ups (M) — ADR-003/009
+
+**Scope:**
+- Campaign create/start (api_design §4). Eligibility: DND = No, within window (D-6 override), attempts < 3, not already called today.
+- **Proposed "when to call" priority:** highest SKU `due_ratio`, then retailer-level days since the most recent order (computed from the current date, D-4) ≥ `Purchase_Frequency_Days`.
+- Call attempt and session IDs generated by the backend. Postgres job table + worker loop with retry/backoff and attempt limits.
+- Outcomes (FR-16): `ANSWERED, UNANSWERED, CALLBACK_REQUESTED, ORDER_SUBMITTED, NO_ORDER, COMPLAINT, ESCALATED, WRONG_PERSON, DO_NOT_CALL, DISCONNECTED`.
+- Follow-ups: callback (date+time, D-11) that re-enqueues a job; escalation record (retailer, call, reason, summary); `set_do_not_call` (CS16); market-insight note (CS19).
+
+**Acceptance:**
+- R001/R025/R082 are never enqueued, even with the override.
+- A 4th attempt is never created (env default 3).
+- Killing the worker mid-campaign and restarting loses no job and double-dials none (NFR-45/47).
+- A callback "after 5 PM" resolves to a concrete IST datetime and appears as a scheduled job.
+- All tests use a frozen clock.
+
+### M8 — Agent orchestrator, text channel (L) — ADR-001/002
+
+**Scope:**
+- `LLMAdapter` for Gemini plus `FakeLLM` (scripted tool calls).
+- Tool registry implementing exactly the 17 tools in api_design §13 (§4 rules); tool inputs validated and logged with correlation ID (NFR-27/35).
+- Conversation policy prompt: identity check first (A-5), ask rather than guess (NFR-09), one cross-sell (A-7), no discounts (A-6), no claims beyond tool results, escalation triggers.
+- **Escalation triggers:** explicit human request; complaint about a previous order; unsupported request (discount, credit, delivery promise); 2 consecutive failed clarifications on the same item; repeated tool failure.
+- Guardrails in code, not just the prompt: the agent cannot say "order placed" unless `submit_order` returned `SUBMITTED` in this turn. Retailer and distributor IDs are injected from the session.
+- Conversation state (`LISTENING/PROCESSING/SPEAKING/INTERRUPTED`) kept separate from order state.
+- Text transcript persistence (D-10).
+- Text chat endpoint (WebSocket) and a minimal demo page: pick an eligible retailer → "call" → chat; side panels show the live order draft, tool-call log and final order JSON.
+- Timeouts on LLM/tool calls → controlled fallback utterance (NFR-44).
+
+**Acceptance:**
+- An end-to-end order with a real LLM over text in Hindi and English produces a canonical order record matching the confirmed read-back.
+- With `FakeLLM`, a scripted attempt to call `submit_order` before confirmation is rejected by the backend.
+- An LLM-proposed `retailer_id` argument is impossible (absent from the schemas).
+- Each tool call is logged with name, validated args, result code and latency.
+
+### M9 — Scenario test suite (M) — ADR-002, FR-17
+
+**Scope:**
+- The `Call_Scenarios` sheet is the ground truth (19 scenarios). Fixtures are keyed by `Scenario_ID`, and a test fails if the sheet and the fixtures drift apart (a scenario with no fixture, or a fixture with no scenario).
+- For each `CS01–CS19` and each PDF surprise scenario, author a YAML fixture: retailer (chosen from eligible data to match the setup, e.g. an out-of-stock SKU at its distributor), scripted retailer turns, expected tool calls (as a set or partial order), expected final state (order lines, callback, escalation, DND, outcome), and forbidden events.
+- Two tiers:
+  - **Tier 1, deterministic:** `FakeLLM` replays the expected tool sequence. This tests the backend contract and state, and runs in CI.
+  - **Tier 2, live:** the real LLM plays the agent; the retailer turns are scripted (or an LLM-simulated retailer for free-form variants). Assertions are on **final state and forbidden events, not wording**. Run on demand and report a pass rate over N runs.
+
+**Acceptance:**
+- 100% of the 19 scenarios and 6 surprise scenarios have fixtures (NFR target).
+- Tier 1 is 100% green.
+- Tier 2 pass rate is reported per scenario; the target is agreed after the first baseline (e.g. ≥ 90% over 5 runs).
+- Global invariants (inventory, confirmation, no fabricated order, no history disclosed to the wrong person) are checked after every scenario.
+
+### M10 — Language manager (M) — ADR-015
+
+**Scope:** per-call `language_state` (current, previous, detected, preferred, confidence). Detection order: ASR metadata → text heuristic (script plus a Hinglish lexicon) → LLM fallback for ambiguity. An explicit request ("English mein baat karo") switches immediately. Implicit changes switch after N consecutive confident turns. Code-switching inside one turn does not switch. The selected language is passed to the LLM prompt and the TTS voice. Unsupported-language fallback per D-8.
+**Acceptance:**
+- Unit tests with synthetic ASR metadata: one English word in Hindi speech → no switch; two consecutive English turns → switch; an explicit request → immediate switch.
+- CS05 passes in tier 1 and tier 2 with order state preserved across the switch.
+
+### M11 — Voice Gateway and browser WebRTC (L) — ADR-012/013, §5.1
+
+**Scope:**
+- **Voice Gateway core**, transport-agnostic:
+  - Audio session lifecycle; jitter/input buffering.
+  - Format conversion to the STT input format and from the TTS output format, for each transport.
+  - VAD/turn detection.
+  - Barge-in.
+  - A `Transport` interface (inbound audio frames + control events; outbound audio + "clear playback"), with a `FakeTransport` for tests.
+- **`BrowserTransport`** over WebRTC using the framework chosen in S4 (D-16), limited to media transport and connection setup (§5.1 guardrails). Plus a minimal browser client page.
+- Pipeline: transport → gateway (buffer, convert, VAD/turn) → Sarvam streaming STT (WebSocket) → orchestrator (streaming LLM) → Sarvam streaming TTS (WebSocket) → gateway → transport.
+- **Barge-in:** on retailer speech during `SPEAKING`, the gateway stops/clears playback on the transport and cancels the LLM/TTS streams. It records which text was actually played. Unplayed text is marked not-heard and never reused (ADR-013).
+- Low STT confidence on a SKU or quantity → reprompt (CS18).
+- Per-stage timing on every turn (NFR-02): end of speech → STT final → LLM first token → tool time → TTS first audio → first audible. The WebRTC transport delay is measured separately so gateway and provider latency are not confused with network latency.
+- Sarvam adapters implemented per the M0 contract note, with fakes for tests.
+
+**Acceptance:**
+- A full order conversation by voice in the browser over WebRTC, in Hindi and in English.
+- The same gateway test suite passes against `FakeTransport` and `BrowserTransport`. No code downstream of the gateway refers to WebRTC or the framework.
+- The orchestrator is in-process: no business module runs as a separate service (ADR-010).
+- A measured latency baseline report (p50/p95 per stage over ≥ 30 turns) with first-audible measured against the proposed 2.5 s target.
+- Barge-in stop latency measured against the proposed 500 ms target.
+- An automated test with a fake TTS stream verifies that cancelled output is not recorded as spoken.
+- Audio-fixture tests (pre-recorded synthetic utterances) run through the pipeline with fake or real STT.
+
+### M12 — Reliability and failure modes (M) — NFR-15/17/44/47
+
+**Scope:**
+- Disconnect at any point → call outcome persisted, open draft `CANCELLED(DISCONNECTED)`, no confirmation or submission.
+- Provider timeouts → fallback utterance and retry or escalation.
+- Unknown submission outcome → idempotent retry with the same key.
+- Transient vs business error codes (`retryable` flag).
+- Duplicate webhook/event dedupe (used by M13).
+
+**Acceptance:**
+- Fault-injection tests (fake adapters that time out, drop or duplicate) for each case.
+- The "Saffola oil 5…" then hang-up case leaves 0 orders and 0 confirmed drafts.
+- After any injected failure, the invariants from M9 still hold.
+
+### M13 — Exotel WebSocket transport and call control (M, may be a stretch for the demo) — ADR-014, §5.1
+
+**Scope:** implemented strictly per the M0/S3 contract note.
+- **`ExotelTransport` in the Voice Gateway:** Exotel's bidirectional WebSocket audio stream (no WebRTC). It handles Exotel's message protocol and audio format, sends generated speech back, and clears queued playback on barge-in, mapped onto the same `Transport` interface as the browser.
+- **`telephony` module, call control:** outbound call initiation from the campaign worker; `/webhooks/telephony/events` with signature verification, event-ID dedupe, provider-ID → session mapping and a fast return; concurrency limits.
+- Contact-ID → consenting test number mapping only in secrets (D-13, NFR-32).
+
+**Acceptance:**
+- A consented test call completes an order end-to-end through the same orchestrator as the browser path.
+- The gateway test suite from M11 passes unchanged against `ExotelTransport` (with recorded or simulated Exotel frames from the contract note).
+- Barge-in on a phone call stops agent audio (latency measured).
+- Replayed or duplicate webhooks don't change state twice.
+- An unsigned webhook is rejected.
+- A DND retailer can never be dialled (backend check before the provider call).
+
+### M14 — Reporting and operator console (S–M) — FR-18
+
+**Scope:** `GET /campaigns/{id}/metrics` (attempts, answer rate, conversion, AOV, average SKUs per order, cross-sell acceptance, escalation rate, duration, submission failures); filters by campaign, segment, language and distributor; a call trace view (campaign → attempt → session → tool calls → order) using correlation IDs (NFR-38). Cost per order uses configured per-minute/per-token cost estimates, labelled as estimates.
+**Acceptance:**
+- Metrics on a seeded set of scenario runs match hand-computed values.
+- One call is fully traceable from a single ID.
+
+### M15 — Submission deliverables and demo (M)
+
+**Scope:** documents B–E from the challenge:
+- Architecture explanation (from the existing docs plus measured latencies).
+- Capacity model for 5 lakh/day: attempts vs connected (D-14), concurrency, provider/model throughput, queue sizing, cost per order. Uses the arithmetic in arch §8 with the measured call durations.
+- Business-logic explainer from the M6/M7/M8 rules.
+- Business impact assessment.
+- Production roadmap: real OMS schema, inventory reservation, consent/recording policy, Redis/queue extraction, more languages.
+
+Also: a demo script, and a rehearsal of all 6 surprise scenarios in random order by voice.
+**Acceptance:**
+- Every surprise scenario completes live without operator intervention in a rehearsal.
+- Each document traces its claims to code, config or measurements.
+
+---
+
+## 9. Testing strategy
+
+| Layer | What | Where it runs | Key examples |
+|---|---|---|---|
+| Unit (pure) | Units/numerals, state machine, recommendation scoring, eligibility, language switching, error mapping | Every commit, no DB | Table-driven unit cases; exhaustive state-transition matrix; property tests (Hypothesis) for "never exceeds stock" |
+| Integration | Services + Postgres, ingestion, API routes (httpx TestClient), job-table worker | Every commit (Postgres in Docker) | Idempotent submit under concurrency; worker restart durability; loader idempotence |
+| Adapter contract | Each adapter's fake and real implementation pass the same interface tests | Fakes every commit; real adapters opt-in (`-m live`) with keys from env | STT returns final + confidence; TTS cancel stops the stream; LLM tool-call round trip |
+| Scenario tier 1 | `Call_Scenarios` + surprise scenarios with `FakeLLM` | Every commit | Final-state assertions plus global invariants |
+| Scenario tier 2 | Same fixtures with the real LLM over the text channel | On demand / before a demo; pass rate tracked | Language switch, ambiguity, cross-sell non-pushiness |
+| Transport contract | One gateway test suite run against `FakeTransport`, `BrowserTransport` (WebRTC) and `ExotelTransport` (WebSocket) | Fake every commit; real transports on demand | Start/stop/hang-up events; format conversion round trip; "clear playback" on barge-in |
+| Voice | Audio fixtures through the pipeline; barge-in timing with scripted streams; latency report | On demand | Played/unplayed tracking; first-audible p50/p95 per transport |
+| Fault injection | Timeouts, disconnects, duplicate events, unknown submission outcome | Every commit (fakes) | NFR-17 truncated-utterance case |
+| Load (later) | Campaign scheduler/job throughput with a fake telephony provider; *not* media scale | Before M15 | Jobs/second, queue lag; inputs to the capacity model |
+
+**Global invariants**, asserted after every integration and scenario test, are the NFR §10 targets made executable:
+
+1. Submitted order == confirmed draft version (100%).
+2. No submitted line exceeds mapped-distributor stock (0 violations).
+3. 0 duplicate submissions per idempotency key.
+4. No order without an explicit confirmation record.
+5. No DND retailer has a call attempt.
+6. No purchase history in agent output before identity is confirmed.
+
+**Determinism:** the runtime uses the current date, and tests pin the injectable clock to a fixed date (A-10); fixed seeds; the LLM is excluded from CI-gating tests (tier 1 only).
+**Test data:** the supplied workbook is the single source; scenario fixtures reference real workbook IDs. No invented retailers or SKUs.
+
+---
+
+## 10. Cross-cutting conventions
+
+- **IDs:** backend-generated, prefixed (`CMP_`, `CALLATT_`, `SESSION_`, `DRAFT_`, `CONF_`, `ORD_`, `CB_`, `ESC_`). Workbook IDs are kept verbatim.
+- **Errors:** api_design §12 envelope; codes from its list plus `WRONG_PERSON`, `QUANTITY_AMBIGUOUS`, `SKU_AMBIGUOUS`, `OUT_OF_STOCK`; `retryable` set correctly (NFR-15).
+- **Logging:** JSON, correlation IDs on every line. No phone numbers, transcripts or secrets in logs (NFR-36). Logging is asynchronous or buffered so it doesn't add latency on the voice path.
+- **Config:** everything tunable is in env/config: attempt limit, thresholds, the cross-sell map, the WebRTC framework settings (incl. STUN/TURN), and provider keys.
+- **Versioning:** the API lives under `/api/v1`; the canonical order record carries `schema_version`; the state machine is documented next to its code (NFR-40).
+
+---
+
+## 11. Plan risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Sarvam lacks streaming or cancel for some languages, or latency is high | Voice demo quality | M0 spike before M11; the text channel (M8) still demonstrates all business logic; adapter swap per NFR-42 |
+| LLM tool-calling is unreliable in Hinglish | Scenario failures | Backend guardrails make errors safe (no bad orders); tier-2 pass-rate tracking; prompt and tool-schema iteration |
+| Exotel onboarding or approved numbers are not ready | No PSTN demo | The browser demo is the primary path; M13 is a stretch |
+| The WebRTC framework (LiveKit/Pipecat) pulls conversation logic into its own pipeline, or needs a separate deployable | Breaks ADR-001/010; two places that handle interruptions | §5.1 guardrails (transport only; interruptions in our gateway); S4 checks in-process operation before adoption |
+| WebRTC connectivity fails on the demo network (NAT/firewall) | Browser demo can't connect | S4 tests beyond localhost; configure a TURN server (or LiveKit Cloud's) before the demo; the text channel (M8) is a fallback |
+| Two transports drift in behaviour | Bugs on only one path | Single transport-agnostic gateway; shared transport contract suite (§9) |
+| Owner decisions (§7.2) arrive late | Rework | Defaults are chosen to be reversible and isolated in config or adapters |
+| Scope creep in UI | Time lost | The UI is a debug-grade console; evaluation weights function over polish |
+
+---
+
+## 12. Immediate next steps
+
+1. Owner reviews the open items in §7.1–7.2 and answers or accepts the defaults for D-3 … D-16 (D-15 inventory staleness and D-16 LiveKit vs Pipecat matter most early).
+2. Done: voice transport decision recorded as ADR-017 in `ADR.md`.
+3. Run spikes S1–S4 and write the contract notes.
+4. Start M1 → M2. These don't depend on any open question.
