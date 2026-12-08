@@ -1,0 +1,157 @@
+"""The LanguageManager's switching policy: pure, one retailer turn at a time (ADR-015).
+
+Signals, in order:
+1. An explicit request for a language switches at once ("English mein baat karo").
+2. Speech-recognition language metadata, when it is confident.
+3. The deterministic text signal (detect.py).
+4. A model, only for a turn the text signal cannot settle (ambiguous or code-mixed) and only
+   when a change of language is possible. It is optional; without it such a turn is neutral.
+
+An implicit change needs SWITCH_AFTER_TURNS consecutive turns in the new language. A turn in
+the current language, or one mixing languages, breaks the run; a turn with no signal ("ok",
+"12") leaves it as it is. A language that cannot be spoken (plan D-8) is never switched to.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from enum import StrEnum
+
+from app.language.codes import CODE_LANGUAGES, FALLBACK_LANGUAGE, SPOKEN
+from app.language.detect import CONFIDENT, Detection, detect_text, explicit_request
+
+SWITCH_AFTER_TURNS = 2
+ASR_CONFIDENT = 0.8
+
+# (text, candidate languages) -> a detection, or None if the model gave no usable answer.
+Classifier = Callable[[str, tuple[str, ...]], Detection | None]
+
+
+class Reason(StrEnum):
+    EXPLICIT = "EXPLICIT"  # the retailer asked for the language
+    IMPLICIT = "IMPLICIT"  # the retailer kept speaking it
+    CHOICE = "CHOICE"  # the answer to "Hindi or English?" (plan D-8)
+
+
+class Source(StrEnum):
+    REQUEST = "REQUEST"
+    ASR = "ASR"
+    TEXT = "TEXT"
+    MODEL = "MODEL"
+
+
+@dataclass(frozen=True)
+class SpeechLanguage:
+    """Language metadata from speech recognition, e.g. ("hi-IN", 0.93)."""
+
+    code: str
+    confidence: float
+
+    @property
+    def language(self) -> str | None:
+        return CODE_LANGUAGES.get(self.code.split("-")[0].lower())
+
+
+@dataclass(frozen=True)
+class LanguageState:
+    preferred: str  # the workbook's preferred language
+    current: str  # the language the agent speaks now
+    previous: str | None = None
+    detected: str | None = None  # the last language detected with confidence
+    confidence: float = 0.0
+    streak_language: str | None = None  # a language heard in consecutive turns, not yet used
+    streak: int = 0
+    awaiting_choice: bool = False  # D-8: asked "Hindi or English?" and not yet answered
+
+
+@dataclass(frozen=True)
+class Decision:
+    state: LanguageState
+    changed_from: str | None = None  # set when the language changed in this turn
+    reason: Reason | None = None  # set when the language changed or was chosen
+    source: Source | None = None
+    unsupported: str | None = None  # a language asked for or heard that cannot be spoken
+
+
+def initial_state(preferred: str) -> LanguageState:
+    if preferred in SPOKEN:
+        return LanguageState(preferred=preferred, current=preferred)
+    return LanguageState(preferred=preferred, current=FALLBACK_LANGUAGE, awaiting_choice=True)
+
+
+def _settle(state: LanguageState, language: str, reason: Reason, source: Source) -> Decision:
+    changed = language != state.current
+    settled = replace(
+        state,
+        current=language,
+        previous=state.current if changed else state.previous,
+        streak_language=None,
+        streak=0,
+        awaiting_choice=False,
+    )
+    if not changed and reason != Reason.CHOICE:
+        return Decision(settled, source=source)
+    return Decision(
+        settled, changed_from=state.current if changed else None, reason=reason, source=source
+    )
+
+
+def _detect(
+    state: LanguageState, text: str, speech: SpeechLanguage | None, classify: Classifier | None
+) -> tuple[Detection, Source]:
+    if speech is not None and speech.confidence >= ASR_CONFIDENT and speech.language:
+        return Detection(speech.language, speech.confidence, (speech.language,)), Source.ASR
+    detection = detect_text(text)
+    if detection.language is not None or not detection.candidates:
+        return detection, Source.TEXT
+    if not detection.mixed:  # one script, two languages (Hindi/Marathi, Bengali/Assamese)
+        for known in (state.current, state.preferred):
+            if known in detection.candidates:
+                return Detection(known, detection.confidence, detection.candidates), Source.TEXT
+    if detection.candidates[0] == state.current or classify is None:
+        return detection, Source.TEXT  # no change is possible, or no model to ask
+    judged = classify(text, detection.candidates)
+    if (
+        judged is not None
+        and judged.language in detection.candidates
+        and judged.confidence >= CONFIDENT
+    ):
+        return judged, Source.MODEL
+    return detection, Source.TEXT
+
+
+def observe(
+    state: LanguageState,
+    text: str,
+    *,
+    speech: SpeechLanguage | None = None,
+    classify: Classifier | None = None,
+) -> Decision:
+    """The language state after one retailer turn."""
+    requested = explicit_request(text)
+    if requested is not None:
+        if requested not in SPOKEN:
+            return Decision(state, source=Source.REQUEST, unsupported=requested)
+        reason = Reason.CHOICE if state.awaiting_choice else Reason.EXPLICIT
+        return _settle(state, requested, reason, Source.REQUEST)
+
+    detection, source = _detect(state, text, speech, classify)
+    language = detection.language
+    if language is None:  # a mixed turn breaks a run; a turn with no signal does not
+        return Decision(
+            replace(state, streak_language=None, streak=0) if detection.mixed else state,
+            source=source,
+        )
+
+    state = replace(state, detected=language, confidence=round(detection.confidence, 3))
+    if language not in SPOKEN:
+        return Decision(
+            replace(state, streak_language=None, streak=0), source=source, unsupported=language
+        )
+    if state.awaiting_choice:
+        return _settle(state, language, Reason.CHOICE, source)
+    if language == state.current:
+        return Decision(replace(state, streak_language=None, streak=0), source=source)
+    streak = state.streak + 1 if state.streak_language == language else 1
+    if streak >= SWITCH_AFTER_TURNS:
+        return _settle(state, language, Reason.IMPLICIT, source)
+    return Decision(replace(state, streak_language=language, streak=streak), source=source)

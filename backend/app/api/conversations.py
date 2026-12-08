@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.agent.models import Conversation, ToolCallLog
 from app.agent.orchestrator import TurnResult, open_conversation, run_turn
+from app.language import service as language
 from app.orders import service as orders
 from app.orders.schemas import DraftView, OrderRecord
 
@@ -41,6 +42,7 @@ class TurnResponse(BaseModel):
     sentiment_level: str
     selling_paused: bool
     ended: bool
+    language: str
     draft: DraftView | None
     submitted_order: OrderRecord | None
     tool_calls: list[ToolCallSummary]
@@ -55,6 +57,7 @@ def _response(result: TurnResult) -> TurnResponse:
         sentiment_level=result.sentiment_level,
         selling_paused=result.selling_paused,
         ended=result.ended,
+        language=result.language,
         draft=result.draft,
         submitted_order=result.submitted_order,
         tool_calls=[
@@ -80,6 +83,7 @@ def _run(app: Any, session_id: str, utterance: str | None, correlation_id: str |
             timeout_seconds=state.turn_timeout_seconds,
             correlation_id=correlation_id,
             store_transcript=state.store_transcript,
+            classify=state.language_classifier,
         )
     return result
 
@@ -123,6 +127,7 @@ def state(session_id: str, request: Request) -> dict[str, Any]:
             "sentiment_level": ["CALM", "IRRITATED", "ANGRY", "ABUSIVE"][conv.sentiment_level],
             "selling_paused": conv.selling_paused,
             "ended": conv.ended,
+            "language": language.get_language(session, session_id).model_dump(),
             "draft": draft.model_dump(mode="json") if draft else None,
             "tool_calls": [
                 {"name": c.tool_name, "code": c.result_code, "latency_ms": c.latency_ms}

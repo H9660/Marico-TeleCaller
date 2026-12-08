@@ -20,6 +20,18 @@ LANGUAGE_CODES: dict[str, str] = {
 }
 
 
+CODE_LANGUAGES: dict[str, str] = {code: name for name, code in LANGUAGE_CODES.items()}
+
+# Languages the agent can hold a call in: speech recognition and speech output both exist
+# (S2, plan D-8). Assamese is recognised but cannot be spoken.
+SPOKEN: frozenset[str] = frozenset(LANGUAGE_CODES) - {"Assamese"}
+
+# D-8: a retailer whose language cannot be spoken is greeted in Hindi and offered Hindi or
+# English; their answer is recorded.
+FALLBACK_LANGUAGE = "Hindi"
+FALLBACK_CHOICES = ("Hindi", "English")
+
+
 class UnknownLanguageError(ValueError):
     pass
 

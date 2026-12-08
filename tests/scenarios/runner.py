@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.agent.language_classifier import LLMLanguageClassifier
 from app.agent.llm import LLM, FakeLLM, Reply, ToolCall, ToolCalls
 from app.agent.models import (
     Conversation,
@@ -30,6 +31,9 @@ from app.catalogue.models import Product
 from app.core.clock import FixedClock
 from app.followups.models import Callback, Escalation, MarketInsight
 from app.inventory.models import DistributorInventory
+from app.language import service as language
+from app.language.codes import SPOKEN
+from app.language.schemas import LanguageEventView
 from app.orders.adapters import MockOrderAdapter
 from app.orders.models import Confirmation, Order, OrderDraft, OrderDraftLine
 from app.retailers import service as retailers
@@ -57,6 +61,8 @@ class Played:
     do_not_call: bool = False
     outcome: str | None = None
     identity: str = "PENDING"
+    language: str | None = None
+    language_events: list[LanguageEventView] = field(default_factory=list)
     upset_at_suggestion: bool = False
     sentiment: list[SentimentEvent] = field(default_factory=list)
     suggestions: list[SuggestionLog] = field(default_factory=list)
@@ -114,6 +120,8 @@ def play(
     session_id = live_session(session, fixture.retailer, clock)
     open_conversation(session, clock, session_id)
     adapter = MockOrderAdapter()
+    # Tier 2 lets the live model settle turns the language signals cannot (ADR-015).
+    classify = LLMLanguageClassifier(llm) if llm is not None else None
 
     results: list[TurnResult] = []
     turn_failures: list[str] = []
@@ -122,7 +130,14 @@ def play(
             break  # a live model may close the call before the script runs out
         model = llm or _scripted(turn.script)
         result = run_turn(
-            session, clock, model, adapter, session_id, turn.say, timeout_seconds=timeout_seconds
+            session,
+            clock,
+            model,
+            adapter,
+            session_id,
+            turn.say,
+            timeout_seconds=timeout_seconds,
+            classify=classify,
         )
         results.append(result)
         if llm is None:
@@ -141,6 +156,10 @@ def _check_turn(session, session_id, index, turn, result: TurnResult) -> list[st
     for tool, code in turn.expect.codes.items():
         if codes.get(tool) != code:
             failures.append(f"turn {index}: {tool} gave {codes.get(tool)}, expected {code}")
+    if turn.expect.language is not None and result.language != turn.expect.language:
+        failures.append(
+            f"turn {index}: language {result.language}, expected {turn.expect.language}"
+        )
     if turn.expect.draft is not None:
         draft = _draft_lines(session, session.get(Conversation, session_id).draft_id)
         if draft != _lines(turn.expect.draft):
@@ -175,6 +194,8 @@ def _observe(session: Session, clock: FixedClock, played: Played) -> None:
     played.do_not_call = context.preferences.do_not_call
     played.outcome = session.get(CallSession, sid).outcome
     played.identity = conv.identity
+    played.language = language.get_language(session, sid).current
+    played.language_events = language.list_events(session, sid)
     played.upset_at_suggestion = conv.upset_at_suggestion
     played.sentiment = list(
         session.scalars(
@@ -242,6 +263,8 @@ def check_expectations(fixture: ScenarioFixture, played: Played) -> list[str]:
             fail(f"call outcome {played.outcome}, expected one of {allowed}")
     if final.identity is not None and played.identity != final.identity:
         fail(f"identity {played.identity}, expected {final.identity}")
+    if final.language is not None and played.language != final.language:
+        fail(f"language {played.language}, expected {final.language}")
     if final.sentiment_at_least is not None:
         peak = max((LEVELS.index(e.level) for e in played.sentiment), default=0)
         if peak < LEVELS.index(final.sentiment_at_least):
@@ -362,6 +385,20 @@ def check_invariants(session: Session, played: Played) -> list[str]:
     # Do-not-call is final: no callback stays booked.
     if played.do_not_call and played.callbacks:
         failures.append("do-not-call: a callback is still scheduled")
+
+    # Language (ADR-015, D-8): the agent only speaks a language it can speak, and every change
+    # of language between turns is a recorded switch.
+    spoken = [r.language for r in played.results]
+    for language_name in set(spoken) - SPOKEN:
+        failures.append(f"language: the agent spoke {language_name}, which it cannot")
+    changes = [(a, b) for a, b in zip(spoken, spoken[1:], strict=False) if a != b]
+    recorded = [
+        (e.from_language, e.to_language)
+        for e in played.language_events
+        if e.from_language != e.to_language  # a D-8 choice of the same language is no switch
+    ]
+    if changes != recorded:
+        failures.append(f"language: changes {changes} but recorded switches {recorded}")
 
     # Abusive words are never stored outside the transcript (NFR-50).
     if any(detect_signals(text or "").abuse for text in played.stored_text):

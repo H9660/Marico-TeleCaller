@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from sqlalchemy import Engine
 
+from app.agent.language_classifier import LLMLanguageClassifier
 from app.agent.llm import LLM
 from app.agent.providers.factory import build_llm
 from app.api import conversations, health
@@ -19,6 +20,7 @@ from app.core.db import make_engine, make_session_factory
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import CorrelationIdMiddleware
+from app.language.manager import Classifier
 from app.orders.adapters import DistributorOrderAdapter, MockOrderAdapter
 
 STATIC_DIR = Path(__file__).with_name("static")
@@ -32,6 +34,7 @@ def create_app(
     clock: Clock | None = None,
     engine: Engine | None = None,
     llm: LLM | None = None,
+    language_classifier: Classifier | None = None,
     order_adapter: DistributorOrderAdapter | None = None,
     turn_timeout_seconds: float = 8.0,
     store_transcript: bool = True,
@@ -46,6 +49,11 @@ def create_app(
     app.state.session_factory = make_session_factory(app.state.engine)
     # The brain comes from settings (ADR-019). With BRAIN=none every turn gets the fallback.
     app.state.llm = llm or build_llm(settings)  # BRAIN=none gives NullLLM
+    # The LanguageManager's model fallback (ADR-015) is its own client of the configured
+    # brain, so a scripted test model is never asked to classify; BRAIN=none has none.
+    app.state.language_classifier = language_classifier or (
+        LLMLanguageClassifier(build_llm(settings)) if settings.brain != "none" else None
+    )
     app.state.order_adapter = order_adapter or MockOrderAdapter()
     app.state.turn_timeout_seconds = turn_timeout_seconds
     app.state.store_transcript = store_transcript

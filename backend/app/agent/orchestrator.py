@@ -24,7 +24,12 @@ from sqlalchemy.orm import Session
 from app.agent import guardrails
 from app.agent.llm import LLM, LLMError, LLMStep, LLMTimeout, Message, ToolCalls
 from app.agent.models import Conversation, ConversationTurn, SentimentEvent, SuggestionLog
-from app.agent.policy import POLICY_PROMPT, context_block, state_instructions
+from app.agent.policy import (
+    POLICY_PROMPT,
+    context_block,
+    language_instructions,
+    state_instructions,
+)
 from app.agent.sentiment import (
     Level,
     SentimentChange,
@@ -41,14 +46,31 @@ from app.core.clock import Clock
 from app.core.errors import AppError
 from app.core.ids import IdPrefix, new_id
 from app.followups import service as followups
+from app.language import service as language
+from app.language.manager import Classifier, SpeechLanguage
+from app.language.schemas import LanguageTurn, LanguageView
 from app.orders import service as orders
 from app.orders.adapters import DistributorOrderAdapter
 from app.orders.schemas import DraftView, OrderRecord
 from app.retailers import service as retailers
 
-FALLBACK_REPLY = (
-    "Maaf kijiye, abhi thodi takneeki dikkat aayi hai. Kya aap ek baar phir bata sakte hain?"
-)
+# The controlled fallback (NFR-44), in the call's language. The texts other than Hindi and
+# English need review by native speakers.
+FALLBACK_REPLIES = {
+    "Hindi": (
+        "Maaf kijiye, abhi thodi takneeki dikkat aayi hai. Kya aap ek baar phir bata sakte hain?"
+    ),
+    "English": "Sorry, there was a small technical problem. Could you please say that again?",
+    "Tamil": "மன்னிக்கவும், ஒரு சிறிய தொழில்நுட்பக் கோளாறு. தயவுசெய்து மீண்டும் ஒருமுறை சொல்ல முடியுமா?",
+    "Telugu": "క్షమించండి, చిన్న సాంకేతిక సమస్య వచ్చింది. దయచేసి మరోసారి చెప్పగలరా?",
+    "Kannada": "ಕ್ಷಮಿಸಿ, ಸಣ್ಣ ತಾಂತ್ರಿಕ ತೊಂದರೆ ಆಯಿತು. ದಯವಿಟ್ಟು ಇನ್ನೊಮ್ಮೆ ಹೇಳುತ್ತೀರಾ?",
+    "Malayalam": "ക്ഷമിക്കണം, ഒരു ചെറിയ സാങ്കേതിക പ്രശ്നം ഉണ്ടായി. ദയവായി ഒന്നുകൂടി പറയാമോ?",
+    "Marathi": "माफ करा, थोडी तांत्रिक अडचण आली. कृपया पुन्हा एकदा सांगाल का?",
+    "Gujarati": "માફ કરશો, થોડી ટેકનિકલ તકલીફ આવી. કૃપા કરીને ફરી એક વાર કહેશો?",
+    "Bengali": "দুঃখিত, একটু প্রযুক্তিগত সমস্যা হয়েছে। দয়া করে আরেকবার বলবেন?",
+    "Odia": "କ୍ଷମା କରିବେ, ଟିକେ ବୈଷୟିକ ଅସୁବିଧା ହେଲା। ଦୟାକରି ଆଉ ଥରେ କହିବେ କି?",
+}
+FALLBACK_REPLY = FALLBACK_REPLIES["Hindi"]
 MAX_STEPS = 6
 HISTORY_TURNS = 12
 ESCALATE_AFTER_TOOL_FAILURES = 3
@@ -68,6 +90,7 @@ class TurnResult:
     tool_calls: tuple[ToolResult, ...]
     submitted_order: OrderRecord | None
     draft: DraftView | None
+    language: str  # the language of this reply and the next turn (LLM prompt, TTS voice)
     notes: list[str] = field(default_factory=list)
 
 
@@ -82,6 +105,9 @@ def open_conversation(session: Session, clock: Clock, session_id: str) -> Conver
     live = campaigns.get_session(session, session_id)  # CALL_SESSION_NOT_FOUND
     if live.status != "ACTIVE":
         raise AppError("CALL_ALREADY_ENDED", "This call has already ended.", http_status=409)
+    language.start_call(
+        session, clock, session_id, retailers.get_preferred_language(session, live.retailer_id)
+    )
     now = clock.now()
     conversation = Conversation(
         session_id=session_id,
@@ -200,7 +226,13 @@ def _history(session: Session, session_id: str) -> list[Message]:
 
 
 def _base_messages(
-    session: Session, clock: Clock, conv: Conversation, tracker: SentimentTracker, opening: bool
+    session: Session,
+    clock: Clock,
+    conv: Conversation,
+    tracker: SentimentTracker,
+    opening: bool,
+    spoken: LanguageView,
+    language_turn: LanguageTurn | None,
 ) -> list[Message]:
     context = retailers.get_retailer_context(session, conv.retailer_id, clock)
     draft = orders.get_draft(session, conv.draft_id) if conv.draft_id else None
@@ -213,6 +245,7 @@ def _base_messages(
                 tracker.state, abuse_stopped=conv.abuse_escalated, identity=conv.identity
             ),
         ),
+        Message("system", language_instructions(spoken, language_turn)),
         Message(
             "system",
             context_block(
@@ -335,8 +368,14 @@ def run_turn(
     timeout_seconds: float = 8.0,
     correlation_id: str | None = None,
     store_transcript: bool = True,
+    speech: SpeechLanguage | None = None,
+    classify: Classifier | None = None,
 ) -> TurnResult:
-    """One turn. `utterance=None` is the opening turn, when the call has just connected."""
+    """One turn. `utterance=None` is the opening turn, when the call has just connected.
+
+    `speech` is the speech recogniser's language metadata for the utterance (voice channel);
+    `classify` is the LanguageManager's optional model fallback (ADR-015).
+    """
     conv = session.scalar(
         select(Conversation).where(Conversation.session_id == session_id).with_for_update()
     )
@@ -379,6 +418,14 @@ def run_turn(
         changes = tracker.observe_retailer_turn(signals, refused_skus=refused)
         for change in changes:
             _record_sentiment(session, clock, session_id, turn_no, change, _phase(phase_draft))
+        # The language is decided before the model speaks; the model only follows it.
+        language_turn = language.observe_turn(
+            session, clock, session_id, turn_no, utterance, speech=speech, classify=classify
+        )
+        spoken = language_turn.language
+    else:
+        language_turn = None
+        spoken = language.get_language(session, session_id)
 
     ctx = ToolContext(
         session=session,
@@ -393,7 +440,9 @@ def run_turn(
     )
     _apply_effects(session, clock, conv, tracker, counters, notes, offers_on_table=offers_on_table)
 
-    messages = _base_messages(session, clock, conv, tracker, opening=utterance is None)
+    messages = _base_messages(
+        session, clock, conv, tracker, utterance is None, spoken, language_turn
+    )
     last_policy = state_instructions(
         tracker.state, abuse_stopped=conv.abuse_escalated, identity=conv.identity
     )
@@ -455,7 +504,7 @@ def run_turn(
         reply_text = None
     if reply_text is None:
         fallback = True
-        reply_text = FALLBACK_REPLY
+        reply_text = FALLBACK_REPLIES.get(spoken.current, FALLBACK_REPLY)
 
     guarded = guardrails.check_reply(reply_text, submitted_this_turn=ctx.submitted_this_turn)
     final_text = guarded.text
@@ -481,5 +530,6 @@ def run_turn(
             OrderRecord.model_validate(ctx.submitted_order) if ctx.submitted_order else None
         ),
         draft=draft,
+        language=spoken.current,
         notes=notes,
     )

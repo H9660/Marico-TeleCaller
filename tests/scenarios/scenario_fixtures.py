@@ -59,6 +59,7 @@ class TurnExpect(_Strict):
 
     codes: dict[str, str] = Field(default_factory=dict)  # tool name -> result code
     draft: list[Line] | None = None  # the open draft's lines; [] means no lines yet
+    language: str | None = None  # the language the agent speaks after the turn
 
 
 class Turn(_Strict):
@@ -85,6 +86,7 @@ class Final(_Strict):
     insights: list[str] | None = None
     outcome: str | list[str] | None = None
     identity: str | None = None
+    language: str | None = None  # the call's language at the end
     sentiment_at_least: Literal["IRRITATED", "ANGRY", "ABUSIVE"] | None = None
     cross_sells: int | None = None  # CROSS_SELL and UPSELL suggestions offered
     cross_sell_declined: bool | None = None

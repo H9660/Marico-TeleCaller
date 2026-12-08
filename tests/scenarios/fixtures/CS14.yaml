@@ -1,7 +1,7 @@
 scenario_id: CS14
 title: Cross-sell opportunity
 retailer: R005
-note: "R005 buys Parachute and Saffola; the workbook opportunity is Saffola Gold (P006)."
+note: "R005 buys Parachute and Saffola; the workbook opportunity is Saffola Gold (P006). R005 prefers Gujarati but answers in Hinglish, so the call moves to Hindi after two turns (ADR-015)."
 turns:
   - say: null
     script:
@@ -27,5 +27,6 @@ turns:
 expect:
   final:
     order: [{sku: P001, quantity: 10}]
+    language: Hindi
     cross_sells: 1
     cross_sell_declined: true

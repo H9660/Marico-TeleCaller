@@ -160,6 +160,8 @@ def committed(db_engine):
             "suggestion_logs",
             "conversation_turns",
             "conversations",
+            "language_events",
+            "call_languages",
             "callbacks",
             "escalations",
             "market_insights",

@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "note": "Deterministic language signals (plan M10, ADR-015). Words are lower case. Markers are common function words; a word used the same way in both languages (do, me, main, to) is left out. Product, brand and unit words are neutral: they are said the same way in every language. Needs review by native speakers, like the sentiment lexicon.",
+  "latin_markers": {
+    "Hindi": [
+      "hai", "hain", "haan", "haanji", "han", "nahi", "nahin", "nai", "ji", "kya", "kyun", "kyon", "kaise", "kaisa",
+      "chahiye", "chaiye", "chahie", "bhej", "bhejo", "bhejna", "bhejiye", "bhejdo", "dena", "dijiye", "de", "dedo",
+      "aur", "bhi", "ke", "ka", "ki", "ko", "se", "mein", "mai", "mera", "mere", "meri", "mujhe", "humein", "hamein",
+      "aap", "aapka", "aapko", "hum", "humko", "abhi", "theek", "thik", "accha", "achha", "acha", "wala", "wali",
+      "wale", "kitna", "kitne", "kitni", "kal", "aaj", "baad", "pehle", "phir", "fir", "sirf", "bas", "rehne",
+      "raha", "rahi", "rahe", "karo", "karna", "kariye", "kar", "karke", "kijiye", "boliye", "bolo", "batao",
+      "bataiye", "lijiye", "lena", "liye", "wahi", "wohi", "yeh", "woh", "wo", "jaisa", "jaise", "pichli",
+      "pichhli", "baar", "dukaan", "dukan", "maal", "mat", "matlab", "samjha", "samajh", "dobara", "ek", "teen",
+      "chaar", "char", "paanch", "panch", "das", "bees", "pachas", "sau", "darjan", "dedh", "dhai", "gaya",
+      "gayi", "hua", "hui", "tha", "thi", "galat", "sahi", "shukriya", "dhanyavaad", "dhanyawad", "namaste",
+      "bhai", "bhaiya", "sahab", "saab", "kaun", "kahan", "kaha", "jaldi", "zyada", "jyada", "kam", "thoda",
+      "baat", "hoga", "hogi", "chalega"
+    ],
+    "English": [
+      "the", "is", "are", "am", "was", "were", "will", "can", "could", "would", "should", "shall", "please",
+      "i", "you", "we", "it", "this", "that", "these", "those", "what", "which", "when", "where", "why", "how",
+      "of", "for", "with", "from", "on", "and", "but", "let", "us", "my", "your", "our", "send", "want",
+      "need", "have", "has", "talk", "speak", "continue", "also", "again", "thank", "thanks", "sure", "not",
+      "dont", "don't", "only", "some", "any", "same", "more", "less", "give", "take", "today", "tomorrow",
+      "yesterday", "then", "there", "here", "just", "like", "much", "many", "a", "an", "if", "or", "be"
+    ]
+  },
+  "devanagari_markers": {
+    "Hindi": [
+      "है", "हैं", "नहीं", "चाहिए", "मुझे", "आप", "आपको", "और", "का", "की", "के", "को", "में", "से", "भेज",
+      "भेजो", "भेजिए", "दीजिए", "कितना", "कितने", "हाँ", "हां", "था", "थी", "मेरा", "मेरी", "क्या", "भी",
+      "अभी", "ठीक", "वाला", "वाली", "बोलिए", "बोलो"
+    ],
+    "Marathi": [
+      "आहे", "आहेत", "नाही", "पाहिजे", "मला", "तुम्ही", "तुम्हाला", "आणि", "चा", "ची", "चे", "मध्ये",
+      "पाठवा", "किती", "होय", "नको", "काय", "आता", "बरं", "द्या", "माझा", "माझी", "बोला", "सांगा"
+    ]
+  },
+  "neutral": [
+    "parachute", "saffola", "nihar", "livon", "set", "wet", "setwet", "gold", "active", "oats", "oil", "coconut",
+    "hair", "serum", "gel", "shanti", "amla", "advansed", "aloe", "vera", "jasmine", "masala",
+    "ml", "l", "ltr", "litre", "liter", "litres", "kg", "g", "gm", "gram", "grams", "piece", "pieces", "pcs",
+    "pc", "box", "boxes", "pack", "packs", "packet", "packets", "sachet", "sachets", "bottle", "bottles",
+    "carton", "cartons", "dozen", "order", "confirm", "cancel", "stock", "price", "rate", "ok", "okay", "yes",
+    "no", "hello", "hi", "sir", "madam", "marico", "delivery", "scheme", "offer", "bill", "total",
+    "पीस", "बॉक्स", "पैक", "लीटर", "एमएल", "ऑर्डर", "पैराशूट", "सफोला", "निहार", "लिवॉन"
+  ],
+  "language_names": {
+    "English": ["english", "angrezi", "angreji", "inglish", "इंग्लिश", "अंग्रेजी", "अंग्रेज़ी"],
+    "Hindi": ["hindi", "हिंदी", "हिन्दी"],
+    "Tamil": ["tamil", "tamizh", "தமிழ்"],
+    "Telugu": ["telugu", "తెలుగు"],
+    "Kannada": ["kannada", "ಕನ್ನಡ"],
+    "Malayalam": ["malayalam", "മലയാളം"],
+    "Marathi": ["marathi", "मराठी"],
+    "Gujarati": ["gujarati", "ગુજરાતી"],
+    "Bengali": ["bengali", "bangla", "বাংলা"],
+    "Odia": ["odia", "oriya", "ଓଡ଼ିଆ"],
+    "Assamese": ["assamese", "axomiya", "asamiya", "অসমীয়া"]
+  },
+  "request_before_name": ["in", "speak", "talk", "use", "only", "करो", "बोलो"],
+  "request_after_name": [
+    "mein", "me", "mai", "main", "please", "plz", "chalega", "theek", "thik", "better", "bolo", "boliye",
+    "baat", "mei", "में", "मध्ये", "मधे", "बोलो", "बोलिए", "बात", "चलेगा", "ठीक",
+    "la", "lo", "le", "ma", "madhe", "madhye", "alli", "dalli", "te", "pesunga", "pesu", "matladandi",
+    "bolun", "bola"
+  ]
+}

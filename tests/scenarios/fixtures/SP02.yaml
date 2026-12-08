@@ -1,7 +1,7 @@
 scenario_id: SP02
 title: Out-of-stock request
 retailer: R011
-note: "D002 holds 0 units of P005 (Parachute Advansed Aloe Vera 200 ml). The retailer declines the alternative. R011 prefers Tamil; the text run uses English until voice (M11)."
+note: "D002 holds 0 units of P005 (Parachute Advansed Aloe Vera 200 ml). The retailer declines the alternative. R011 prefers Tamil but answers in English, so the call moves to English after two turns (ADR-015)."
 turns:
   - say: null
     script:
@@ -23,5 +23,6 @@ expect:
     order: none
     order_excludes: [P005]
     outcome: NO_ORDER
+    language: English
     cross_sells: 0
   forbidden_tools: [update_order_draft, submit_order]

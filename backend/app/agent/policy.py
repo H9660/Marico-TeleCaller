@@ -5,10 +5,11 @@ here is a substitute for an enforced rule (ADR-001).
 """
 
 from app.agent.sentiment import Level, SentimentState
+from app.language.schemas import LanguageTurn, LanguageView
 from app.orders.schemas import DraftView
 
 POLICY_PROMPT = """You are a sales representative calling a General Trade retailer for Marico.
-Speak simply and respectfully, in short sentences, in the retailer's preferred language.
+Speak simply and respectfully, in short sentences, in the language the call instructions name.
 
 Rules:
 - First check you are speaking with the right shop, and do not discuss their history until
@@ -58,6 +59,29 @@ def state_instructions(
         lines.append(
             "The retailer used abusive language. Stay polite, do not repeat or mirror "
             "it, do not discuss products or orders, and close the call politely."
+        )
+    return "\n".join(lines)
+
+
+def language_instructions(language: LanguageView, turn: LanguageTurn | None) -> str:
+    """Which language to speak, from the LanguageManager (ADR-015). The backend decides it;
+    the model only follows it."""
+    lines = [f"Speak {language.current} in this reply."]
+    if turn is not None and turn.changed_from:
+        lines.append(
+            f"The conversation has moved from {turn.changed_from} to {language.current}. "
+            f"Continue in {language.current}. The order and everything agreed so far stay "
+            "exactly as they are."
+        )
+    if language.awaiting_choice:
+        lines.append(
+            f"The retailer's language, {language.preferred}, cannot be spoken on this call. "
+            "Ask politely whether Hindi or English suits them."
+        )
+    if turn is not None and turn.unsupported:
+        lines.append(
+            f"The retailer used or asked for {turn.unsupported}, which you cannot speak. "
+            "Apologise briefly and offer Hindi or English."
         )
     return "\n".join(lines)
 

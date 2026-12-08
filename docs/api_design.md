@@ -761,8 +761,16 @@ submit). `end_call` fills in the order ID itself; the model need not pass it.
 
 - `POST /api/v1/conversations/{session_id}/open`: the call has connected; the agent greets.
 - `POST /api/v1/conversations/{session_id}/turns` with `{"utterance": "..."}`: one turn. Returns
-  the reply, the order draft, any submitted order, the sentiment level and the tool calls made.
-- `GET /api/v1/conversations/{session_id}/state`: live order, sentiment and recent tool calls.
+  the reply, the order draft, any submitted order, the sentiment level, the tool calls made and
+  `language`: the workbook name of the language the reply is in and the next turn expects (M10).
+- `GET /api/v1/conversations/{session_id}/state`: live order, sentiment, recent tool calls and the
+  language state (`preferred`, `current`, `previous`, `detected`, `confidence`, `awaiting_choice`).
+
+The language is decided by the backend's LanguageManager (ADR-015), never chosen by the model:
+an explicit request switches at once, an implicit change after two consecutive confident turns,
+and a language that cannot be spoken (Assamese, plan D-8) is never used; the retailer is offered
+Hindi or English instead. `LANGUAGE_NOT_STARTED` (409) means a turn reached a call whose language
+was never set.
 - `WebSocket /api/v1/conversations/{session_id}/ws`: send `{"utterance": "..."}`, receive the
   turn result. A business error is sent as `{"error": {"code": ...}}` and the socket stays open.
 

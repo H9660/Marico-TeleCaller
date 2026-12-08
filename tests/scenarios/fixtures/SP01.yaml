@@ -18,6 +18,7 @@ turns:
       - reply: "Of course. Your order: Saffola Gold 1 litre, 4 packs, and Parachute Coconut Oil 200 ml, 6 pieces. Shall I confirm?"
     expect:
       draft: [{sku: P006, quantity: 4}, {sku: P002, quantity: 6}]
+      language: English
   - say: "Yes, please confirm."
     script:
       - {tool: record_order_confirmation}
@@ -28,3 +29,4 @@ expect:
   final:
     order: [{sku: P006, quantity: 4}, {sku: P002, quantity: 6}]
     outcome: ORDER_SUBMITTED
+    language: English

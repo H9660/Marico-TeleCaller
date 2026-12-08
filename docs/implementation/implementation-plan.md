@@ -440,7 +440,7 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - **Not met, and why:**
   - *Identity check before personal disclosure (A-5)* is in the prompt only. Enforcing it in code needs a verified-identity state set by a tool, which the 18-tool list does not provide. This is a known gap for scenario CS15 (M9). **Closed in M9** without a new tool: see "M9 as done".
   - *Discount refusal (A-6)* is in the prompt only.
-  - *Language:* the retailer's preferred language is in the prompt. Switching and the LanguageManager arrive with M10.
+  - *Language:* the retailer's preferred language is in the prompt. Switching and the LanguageManager arrive with M10. *(Done in M10.)*
   - *Escalation for a complaint about a previous order* depends on the model choosing `escalate_to_human`. It is not forced.
   - *The lexicon* covers a starting set in Hindi, Hinglish and English. It needs review, especially the abuse list, with the owner.
 - Tests: 63 for the agent, including the API and WebSocket on committed data.
@@ -495,7 +495,7 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
   - **The order ID on `end_call` is the backend's.** Before, the model had to copy it from the submit result, and a wrong or invented ID would have reached the call record. Codes `NO_ORDER_SUBMITTED` and `UNKNOWN_ORDER`.
 - **An angry retailer cannot finish quickly (owner decision 2026-12-08: keep the rule).** A confirmation needs a CALM level (ADR-018), and the level steps down one level per 2 calm turns. So after ANGRY, 4 calm turns pass before a "haan, bhej do" counts. EX01's "offer to finish only the requested order quickly" therefore ends in a callback, and the EX01 fixture expects that. The alternatives were rejected: accepting a confirmation at IRRITATED once the apology was given, or stepping down faster after a calm read-back. ADR-018 is unchanged.
 - **Merged before the tier-2 baseline (owner decision 2026-12-08).** M9 went into `main` with tier 1 green; the tier-2 baseline and the pass-rate target follow once the Gemini balance is topped up.
-- **Deviation:** the language switch (CS05, SP01) is checked on order state only; language handling arrives with M10.
+- **Deviation:** the language switch (CS05, SP01) is checked on order state only; language handling arrives with M10. *(Closed by M10: the fixtures now check the language too.)*
 
 ### M10 — Language manager (M) — ADR-015
 
@@ -503,6 +503,39 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 **Acceptance:**
 - Unit tests with synthetic ASR metadata: one English word in Hindi speech → no switch; two consecutive English turns → switch; an explicit request → immediate switch.
 - CS05 passes in tier 1 and tier 2 with order state preserved across the switch.
+
+**M10 as done (2026-12-08):**
+- **Module** `backend/app/language/` (ADR-015), with its own tables `call_languages` (per-call state: preferred, current, previous, detected, confidence, the run of turns in another language, awaiting the D-8 choice) and `language_events` (every switch and every D-8 answer, never the retailer's words). The agent reaches it only through `language/service.py`.
+- **Detection, in ADR-015's order:**
+  1. Speech-recognition metadata, used when its confidence is at least 0.8. No caller supplies it yet (see the deviation below).
+  2. A deterministic text signal (`detect.py`, data in `lexicon.json`):
+     - the script decides first, with nine Indic scripts plus Latin;
+     - Latin text is told apart as Hinglish or English by function words, and Devanagari as Hindi or Marathi the same way;
+     - the Assamese letters ৰ/ৱ separate Assamese from Bengali;
+     - product, brand and unit words are neutral;
+     - a language counts only with at least 75% of the signal words.
+  3. A model fallback (`agent/language_classifier.py`), asked only when the text cannot settle a turn (code-mixed, or a script shared by two languages, neither of them the call's) and a change of language is possible. Any failure, timeout (3 s) or unclear answer means "no signal". With `BRAIN=none` there is no fallback.
+- **Switching** (`manager.py`, pure):
+  - an explicit request ("English mein baat karo", "Can we continue in English?", "Tamil la pesunga") switches in the same turn;
+  - an implicit change needs 2 consecutive confident turns;
+  - a turn in the current language or a code-mixed turn breaks the run, and a turn with no signal ("ok", "12") leaves it as it is;
+  - negations cancel a request ("Hindi mein nahi", "English nahi aati").
+- **D-8:** a retailer whose language cannot be spoken (Assamese) or is outside the map is greeted in Hindi and asked "Hindi or English?". The first clear answer is recorded as a `CHOICE` event. A request for, or speech in, a language that cannot be spoken never switches, and the model is told to apologise and offer Hindi or English.
+- **To the model:** each turn's system messages name the language to speak, say when the call has moved and from which language, and keep the order and the history in front of it. The controlled fallback is in the call's language; the texts in the eight Indic languages other than Hindi need review by native speakers.
+- **Out:** `TurnResult.language` and the API's `language` field (the next stage's TTS voice), plus the language state on `/state`.
+- **Scenario suite:**
+  - fixtures can expect a language per turn and at the end, set for CS05, SP01, CS14 and SP02;
+  - two new global invariants: the agent only speaks a language it can speak, and every change of language between turns is a recorded switch.
+- **Tests:** 76 pure unit tests (detection, policy, every 3-turn sequence of sample turns from four starting languages), 8 service tests, 18 orchestrator, API and classifier tests, and 8 mock-data tests. The mock-data tests cover a retailer who code-mixes every turn, speech metadata that flips every turn, a throwing model, a synthetic retailer with an unmapped language, and Assamese R020 playing CS01: they choose English, keep speaking Hinglish, and the call moves back to Hindi after two turns.
+- **Behaviour to note:** a Gujarati or Tamil retailer who answers in Hinglish or English (CS14, SP02) is moved to that language after two turns. An explicit choice is not "sticky": if the retailer keeps speaking another language, the implicit rule applies.
+- **Deviations:**
+  - **CS05 tier 2 is pending**, like the M9 baseline, until the Gemini balance is topped up. Tier 1 passes with the switch in the same turn and the order unchanged.
+  - **The TTS voice is wired in M11:** there is no TTS adapter yet, so `TurnResult.language` is the interface the voice stage will use.
+  - **Speech metadata comes from M11:** Sarvam's realtime STT returns `language` and `language_confidence` only with `language_code=auto`. M11 decides between `auto` and a fixed code switched with `config.update`. With a fixed code, detection falls to the text signal, which handles native-script transcripts.
+- **Follow-ups:**
+  - a native-speaker review of the lexicon and of the fallback texts;
+  - whether Hindi replies should be written in Devanagari for TTS (Sarvam advises native script; M11);
+  - the thresholds (2 turns, 0.75, 0.8) to be tuned on tier-2 and voice runs (ADR-015 "requires experimentation").
 
 ### M11 — Voice Gateway and browser WebRTC (L) — ADR-012/013, §5.1
 

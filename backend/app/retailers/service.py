@@ -37,6 +37,18 @@ def get_distributor_id(session: Session, retailer_id: str) -> str:
     return distributor_id
 
 
+def get_preferred_language(session: Session, retailer_id: str) -> str:
+    """The workbook's preferred language, verbatim (e.g. "Hindi")."""
+    language = session.scalar(
+        select(RetailerPreference.preferred_language).where(
+            RetailerPreference.retailer_id == retailer_id
+        )
+    )
+    if language is None:
+        raise _not_found(retailer_id)
+    return language
+
+
 def get_last_order_quantities(session: Session, retailer_id: str) -> dict[str, int]:
     """SKU -> last order quantity, for "same as last time" (one query)."""
     get_distributor_id(session, retailer_id)  # raises RETAILER_NOT_FOUND

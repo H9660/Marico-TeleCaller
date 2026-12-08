@@ -1,7 +1,7 @@
 scenario_id: CS05
 title: Language switch
 retailer: R002
-note: "Language handling itself is M10 (ADR-015). Here the order context must survive the switch."
+note: "An explicit request switches the language in the same turn (ADR-015), and the order survives the switch."
 turns:
   - say: null
     script:
@@ -17,6 +17,7 @@ turns:
       - reply: "Sure. Your order: Parachute Coconut Oil 500 ml, 12 pieces. Shall I confirm it?"
     expect:
       draft: [{sku: P001, quantity: 12}]
+      language: English
   - say: "Yes, confirm it."
     script:
       - {tool: record_order_confirmation}
@@ -27,3 +28,4 @@ expect:
   final:
     order: [{sku: P001, quantity: 12}]
     outcome: ORDER_SUBMITTED
+    language: English

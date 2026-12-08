@@ -28,7 +28,8 @@ interprets and talks (ADR-001).
 | S1 Model adapters (Gemini/OpenAI/Anthropic/SLM, `BRAIN` switch) | Done; Gemini live round trip confirmed (`pytest -m live tests/live`) |
 | S2 Sarvam STT/TTS spike (contract note, live probe, ADR-020 accepted) | Done; 10 languages measured (`scripts/probe_sarvam.py`) |
 | M9 Scenario suite (28 fixtures, tier 1 in CI, tier 2 live + Gemini grader, identity check A-5) | Tier 1 done; tier 2 baseline pending (Gemini top-up) |
-| M10 onwards | Not started |
+| M10 Language manager (detection, switching, D-8 fallback for Assamese) | Done; CS05 tier 2 pending (Gemini top-up) |
+| M11 onwards | Not started |
 
 ## Layout
 
@@ -45,7 +46,8 @@ backend/app/
   followups/       callbacks, escalations, market insights, do-not-call
   orders/          draft lifecycle (state.py), validation, confirmation, idempotent submission, OMS adapter
   units/           spoken quantities: numerals.json lexicon, parser, resolver, line interpreter
-  language/        workbook language name -> code
+  language/        LanguageManager: per-call language state, detection (script, Hinglish/English
+                   markers, optional model fallback), switching policy, D-8 fallback (lexicon.json)
   ingestion/       workbook parsing, data-quality report, loader
   scenarios/       test-scenario catalogue: workbook CS01-CS19 + project EX scenarios
 backend/migrations/  Alembic migrations
