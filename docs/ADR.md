@@ -75,6 +75,16 @@ challenge PDF or the workbook README mention 20 scenarios, the sheet
 takes precedence. The challenge's live surprise scenarios are tested in
 addition to these.
 
+**Amendment (2026-12-08): project scenarios and database storage.**
+- Behaviours the sheet does not cover get project-authored scenarios with
+  the `EX` prefix (first: `EX01`–`EX03`, angry and abusive retailers;
+  ADR-018). They live in a versioned repository file. The supplied
+  workbook is never edited, so it stays exactly as Marico provided it.
+- Workbook and project scenarios are loaded together into the
+  `call_scenarios` table, each tagged `WORKBOOK` or `PROJECT`. The table
+  is a test catalogue for fixtures and coverage reporting. The runtime
+  agent never reads it, and a scenario never becomes a tool.
+
 ### Consequences
 
 **Positive** - Separates test coverage from runtime capabilities. -
@@ -665,6 +675,88 @@ common Agent Orchestrator:
 - The framework's own agent pipeline must be deliberately left unused, so it doesn't overlap with the orchestrator.
 
 ------------------------------------------------------------------------
+
+## ADR-018: Detect retailer sentiment every turn and enforce de-escalation in the backend
+
+**Status:** Accepted  
+**Date:** 2026-12-08
+
+### Context
+
+Retailers can get irritated or angry at any point in a call. Common
+triggers are being called at a bad time, repeated questions, a complaint
+about a past order, or a cross-sell they didn't want. An agent that keeps
+selling, repeats a declined suggestion or argues damages the retailer
+relationship, which is the very thing the channel is meant to build.
+
+A prompt instruction alone ("be polite if the retailer is angry") is not
+reliable enough: the model may still call `get_recommendations` or
+rephrase a declined offer. Running a separate sentiment-classifier model
+call on every turn would add latency to the voice path (NFR-49).
+
+### Decision
+
+1.  **Per-call sentiment state** in a `SentimentTracker` inside the agent
+    module, at one of four levels: `CALM`, `IRRITATED`, `ANGRY`,
+    `ABUSIVE`. The level rises immediately on a signal. It falls only
+    after N consecutive calm turns (configurable), so one polite sentence
+    doesn't restart the selling.
+2.  **Hybrid detection**, with no extra model round trip:
+    -   *Deterministic signals* on each final transcript: a maintained
+        lexicon of anger and abuse phrases in Hindi, Hinglish and English
+        (extensible per language, kept as data), repeated refusal of the
+        same suggestion, and a high rate of interruptions of the agent.
+    -   *Model judgement*: the agent model reports what it perceives
+        through a bounded `report_sentiment` tool in the same turn.
+    -   *Acoustic emotion*, only if the STT provider exposes it (to be
+        checked in spike S2). Optional, never required.
+    -   The tracker takes the **highest** level from all the signals.
+3.  **Backend-enforced effects**, following ADR-001: the model talks,
+    the backend enforces.
+    -   `IRRITATED` or above pauses selling for the rest of the call.
+        `get_recommendations` and suggestion tools return
+        `SELLING_PAUSED`, and any suggestion on the table is recorded as
+        declined.
+    -   `ANGRY`: the agent's next-turn instructions require one apology,
+        brevity and clear options (finish the requested order, a
+        callback, or a human). If anger persists after that attempt, the
+        agent offers escalation.
+    -   `ABUSIVE`: the agent stays polite and stops sales. It creates an
+        escalation (`ABUSIVE_LANGUAGE`), offers a human callback and
+        closes the call politely.
+    -   Sentiment never changes committed order state. An angry or
+        sarcastic "yes" does not count as explicit confirmation (ADR-005).
+4.  **Cooldown**: if the retailer got upset at a suggestion, cross-sell
+    and upsell are skipped for them for `CROSS_SELL_COOLDOWN_CALLS` later
+    calls (default 1).
+5.  **Records**: each level change is stored as a structured call event
+    (level, signal type, conversation phase). No abusive text goes into
+    logs or events (NFR-50).
+6.  **Tests**: project scenarios `EX01` (anger during the call), `EX02`
+    (anger at a cross-sell) and `EX03` (abusive language) are added under
+    the ADR-002 amendment.
+
+### Consequences
+
+**Positive**
+- The agent can't keep selling to an upset retailer, even if the model
+  misjudges the situation.
+- There is no added latency: the deterministic checks are cheap, and the
+  model's judgement arrives in the same turn.
+- The rules are deterministic and testable, and the "annoyed after a
+  suggestion" metric shows when cross-selling is hurting relationships.
+
+**Negative**
+- The lexicon needs upkeep for every supported language and regional
+  expression.
+- Sarcasm, banter and loud-but-friendly speech can be misread. The
+  rise-fast/fall-slow design means a false positive only costs a
+  cross-sell, never an order, but it does cost some selling
+  opportunities.
+- Thresholds (N calm turns, the interruption rate) need calibrating
+  against real calls.
+
+------------------------------------------------------------------------
 ## Open items after acceptance
 
 All ADRs above are accepted. These implementation-level items remain
@@ -677,11 +769,14 @@ open and are tracked in `docs/implementation/implementation-plan.md`
 - [x] Unit/box/carton conversion source: none in the workbook; the agent clarifies with the retailer (ADR-007).
 - [ ] Exact order schema and submission destination for the distributor system.
 - [x] Callback scheduling fields: a date+time field (FR-14 open-question answer).
-- [ ] Consent/DND and recording/retention requirements beyond `Do_Not_Call_Flag`.
+- [x] Consent/DND and recording/retention requirements beyond `Do_Not_Call_Flag`.
 - [ ] Whether Redis is needed in the first iteration.
 - [ ] Whether a queue is needed immediately or only for campaign simulation.
 - [ ] Definition and workload assumptions behind 500,000 calls/day.
 - [x] Dynamic language detection and switching during calls (ADR-015).
 - [x] Voice transport: WebRTC for the browser, Exotel WebSocket for phone, one Voice Gateway (ADR-017).
 - [ ] LiveKit vs Pipecat for browser WebRTC (ADR-017; plan D-16, spike S4).
+- [x] Angry/abusive retailer handling: sentiment tracking with backend-enforced de-escalation (ADR-018).
+- [ ] Sentiment thresholds (calm turns to step down, interruption rate) and lexicon coverage beyond Hindi/Hinglish/English (ADR-018).
+- [ ] Whether the STT provider exposes acoustic emotion signals (ADR-018; spike S2).
 

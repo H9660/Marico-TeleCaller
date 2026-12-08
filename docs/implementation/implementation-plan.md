@@ -1,7 +1,7 @@
 # Implementation Plan — Marico AI General Trade Telecalling Agent
 
 **Status:** Draft for review
-**Version:** 0.3 (owner decisions of 2026-12-08 applied, including D-4 and D-7; see §7.0)
+**Version:** 0.4 (owner decisions of 2026-12-08 applied, including D-4, D-7 and angry-retailer handling; see §7.0)
 **Date:** 2026-12-08
 **Inputs:** `Marico_Candidate_Challenge (002).pdf`, `functional_requirements.md`, `non_functional_requirements.md`, `architecture.md`, `ADR.md`, `api_design.md`, `Marico_Synthetic_Data.xlsx`
 
@@ -21,7 +21,7 @@ Critical path to a demo: **M1 → M2 → M3 → M4 → M5 → M8 → M9 → M11*
 
 ## 2. Document and decision status
 
-**All 17 ADRs are Accepted** (owner decision, 2026-12-08) and are binding for this plan. Notes that still apply:
+**All 18 ADRs are Accepted** (owner decision, 2026-12-08) and are binding for this plan. Notes that still apply:
 
 | ADR | Title (short) | Note for implementation |
 |---|---|---|
@@ -32,6 +32,7 @@ Critical path to a demo: **M1 → M2 → M3 → M4 → M5 → M8 → M9 → M11*
 | 014 | Design for 500k/day; Exotel AgentStream | The Exotel decision is embedded here; see C-6 |
 | 016 | Internal order format + distributor mapping | Binding for the *internal* format; the external schema is unknown (C-4) |
 | 017 | WebRTC (browser) + Exotel WebSocket (phone) behind one Voice Gateway | Summarised in §5.1; LiveKit vs Pipecat still open (D-16) |
+| 018 | Per-turn retailer sentiment with backend-enforced de-escalation | Implemented in M6 (selling pause, cooldown) and M8 (tracker, policy); scenarios EX01–EX03 |
 
 The open items that remain after acceptance are listed at the end of `ADR.md` and mapped to milestones in §7.2.
 
@@ -58,6 +59,7 @@ One deployable FastAPI application. Each module exposes a `service` interface (p
 |---|---|---|---|
 | `core` | Config (env), DB session, clock (real current date at runtime, injectable/pinned in tests — D-4), ID generation, error model, structured logging, correlation IDs | NFR-28, 34–36, 40 | — |
 | `ingestion` | Load the workbook into PostgreSQL idempotently; data-quality report | §4 business rules, NFR-41 | `core` |
+| `scenarios` | Test-scenario catalogue: workbook `Call_Scenarios` + project-authored `EX` scenarios in `call_scenarios` (source-tagged). Never read by the runtime agent. | FR-17, ADR-002 | `core` |
 | `catalogue` | Products, pack sizes, prices; spoken-name → SKU candidate resolution | FR-06, FR-09, CS12 | `core` |
 | `retailers` | Profile, preferences, distributor mapping, purchase history, context bundle | FR-02, FR-07, NFR-04 | `core` |
 | `inventory` | Mapped-distributor stock lookup, quantity check, revalidation, (simulated) allocation on submit | FR-10, ADR-008 | `core`, `retailers` |
@@ -67,7 +69,7 @@ One deployable FastAPI application. Each module exposes a `service` interface (p
 | `campaigns` | Campaigns, eligibility (DND, window, due-ness), call attempts (max 3), call sessions, durable job table, worker, outcomes | FR-01, FR-16, ADR-003/009 | `retailers` |
 | `followups` | Callbacks (date+time), escalations, do-not-call updates, market-insight notes | FR-14, FR-15, CS16, CS19 | `campaigns` |
 | `language` | `LanguageManager`: per-call language state, detection, switching policy | FR-03, ADR-015 | `core` |
-| `agent` | Conversation state, policy/prompts, LLM adapter (Gemini), tool registry, guardrails, transcript | FR-04, ADR-001/002/013 | All business modules (via tools), `language` |
+| `agent` | Conversation state, policy/prompts, LLM adapter (Gemini), tool registry, guardrails, transcript, `SentimentTracker` + de-escalation policy | FR-04, FR-19, ADR-001/002/013/018 | All business modules (via tools), `language` |
 | `voice` | **Voice Gateway**: audio sessions, buffering, format conversion (resampling/codec), VAD/turn detection, interruptions (barge-in), latency timing. Two transports behind one interface: **browser WebRTC** (via LiveKit or Pipecat) and **Exotel WebSocket** (Exotel message protocol and audio format handled here). Provider-neutral STT/TTS adapters (Sarvam candidate, over WebSockets where supported). | FR-04, ADR-012/013, NFR-01–05/10/42, §5.1 | `agent` |
 | `telephony` | Exotel **call control** only: outbound call initiation, webhooks (signature, dedupe), provider-call-ID → session mapping. Media is not handled here; it goes to the Voice Gateway's Exotel transport. | FR-01, ADR-014 | `campaigns`, `voice` |
 | `analytics` | Campaign/call metrics and filters (SQL over Postgres) | FR-18, NFR-37 | read-only over other modules' data |
@@ -146,6 +148,7 @@ No blanks, no orphan foreign keys, and no duplicate keys were found.
 | C-11 | Scenario count: 19 in the sheet vs 20 in the PDF/README | **The `Call_Scenarios` sheet is ground truth** (CS01–CS19). The PDF surprise scenarios are tested in addition. | ADR-002, FR-17 |
 | D-1 | ADR acceptance | **All ADRs accepted.** | ADR.md header + open-items list |
 | D-2 | Box/case conversion source | Same as C-1 | — |
+| — | Angry/abusive retailer handling | **Per-turn sentiment tracking (`CALM`/`IRRITATED`/`ANGRY`/`ABUSIVE`) with backend-enforced de-escalation**: selling pauses at `IRRITATED`, apology and options at `ANGRY`, escalation for persistent anger or abuse, a cross-sell cooldown, and no change to order state. New project scenarios `EX01`–`EX03` stored with the workbook scenarios in `call_scenarios`; the supplied workbook is not edited. | ADR-018 (new), ADR-002 amendment, FR-08/15/16/17/18/19 (FR-19 new), NFR-48–50, architecture §4.4/§4.6/§5.6, api_design (`report_sentiment`, sentiment-events, `SELLING_PAUSED`, escalation reasons) |
 | D-4 | As-of date for recency calculations | **Use the current date.** `days_since_last_order` = today (IST) − `Order_Date`; the stored `Days_Since_Last_Order` column (relative to 2026-11-20) is not used at runtime. The clock stays injectable, so tests pin a fixed date. Consequences are in A-9, A-10 and D-15. | Plan only |
 | D-7 | Browser audio transport | **WebRTC via LiveKit or Pipecat for the browser; Exotel bidirectional WebSocket for phone; one shared Voice Gateway and Agent Orchestrator** (§5.1). The LiveKit vs Pipecat choice is open (D-16). | **ADR-017** (accepted); plan §5.1 |
 
@@ -230,7 +233,7 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 
 **Goal:** remove unknowns that would otherwise force us to invent contracts.
 
-- **S1 Gemini:** streaming responses with function calling over the 17 tools; Hinglish prompts; time-to-first-token; cancelling a stream mid-generation.
+- **S1 Gemini:** streaming responses with function calling over the 18 tools; Hinglish prompts; time-to-first-token; cancelling a stream mid-generation.
 - **S2 Sarvam:** WebSocket streaming STT/TTS for Hindi and English (plus whatever other languages are available); which features are WebSocket vs REST only; language-ID/confidence fields; TTS stop/cancel; input/output audio formats and sample rates; latency.
 - **S3 Exotel:** read the AgentStream / bidirectional streaming and Voicebot docs. Record the call-initiation API, the WebSocket message types and sequence, audio encoding/sample rate/frame size, how to send audio back and clear queued playback (for barge-in), events, auth/signature, and sandbox constraints.
 - **S4 LiveKit vs Pipecat (D-16):** for each, a browser mic → backend → speaker echo loop with a stop-playback action. Measure round-trip latency. Check whether it runs inside the FastAPI process, how raw audio frames reach our gateway, STUN/TURN needs beyond localhost, and Windows dev support.
@@ -250,12 +253,13 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 
 ### M2 — Schema and workbook ingestion (M)
 
-**Scope:** tables for the 5 business data sheets. `Call_Scenarios` is read as the ground-truth test source, not runtime data (ADR-002). Also a cross-sell-opportunity → SKU-set mapping config (versioned) and a language-name → code map. No unit-conversion table, because there are no conversions (ADR-007). Idempotent loader `scripts/load_workbook.py`. Data-quality report that checks the README claims against reality (§6).
+**Scope:** tables for the 5 business data sheets, plus `call_scenarios` (workbook CS01–CS19 + project EX scenarios from `backend/app/scenarios/project_scenarios.json`, tagged by source; test catalogue only, ADR-002). Also a cross-sell-opportunity → SKU-set mapping config (versioned) and a language-name → code map. No unit-conversion table, because there are no conversions (ADR-007). Idempotent loader `scripts/load_workbook.py`. Data-quality report that checks the README claims against reality (§6).
 **Acceptance:**
 - Loading twice yields identical row counts: 100 / 20 / 1,000 / 200 / 100.
 - FK integrity: every history SKU/retailer exists, every retailer's distributor has 20 inventory rows.
 - The report flags the known discrepancies against the README (200 vs 100 inventory rows, 19 vs 20 scenarios). The sheet wins.
 - Cross-sell mapping covers all 5 `Cross_Sell_Opportunity` values. "No clear opportunity" → empty set.
+- `call_scenarios` holds 19 `WORKBOOK` + the `PROJECT` scenarios. Workbook rows match the sheet exactly, and a project ID that clashes with a workbook ID is a load error.
 
 ### M3 — Catalogue, retailer context, inventory (M)
 
@@ -314,8 +318,12 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - **Replenishment due-ness per SKU:** `est_cycle_days = 30 × Last_Order_Quantity_Units / max(Average_Monthly_Quantity_Units, 1)`; `due_ratio = days_since_last_order(current date) / est_cycle_days`. Candidate if `due_ratio ≥ 0.8` (to be recalibrated for the live date, A-9).
 - **Rank:** `due_ratio` descending, then preferred brand, then average monthly quantity.
 - **How much:** `suggested_qty = max(MOQ, round(Average_Monthly_Quantity_Units × Purchase_Frequency_Days / 30))`, capped at available stock. Always flagged `quantity_is_suggestion_only`.
-- **Cross-sell/upsell:** from the `Cross_Sell_Opportunity` mapping (e.g. "Parachute 200 ml to 500 ml trade-up" = P002 → P001), only in-stock SKUs and not already in the draft; at most one per call (A-7).
-- **Out-of-stock alternative (CS03):** same product at a different pack size first, then the same brand and category, then the same category; in stock only.
+- **Cross-sell/upsell**, all defined in `backend/app/recommendations/cross_sell_map.json`:
+  1. The retailer's workbook `Cross_Sell_Opportunity`, mapped to SKUs (e.g. "Parachute 200 ml to 500 ml trade-up" = P002 → P001). It is retailer-specific, so it takes priority.
+  2. Then catalogue-wide **basket rules** ("buys X → suggest Y"), triggered by purchase history or the current draft, with optional segment limits. Examples: Saffola oil → Saffola Oats; oats → honey/peanut butter; coconut oil → Advansed variants or Livon/hair cream; Set Wet gel ↔ deodorant; pack trade-ups such as Saffola Gold 1 L → 5 L for High/Medium segments.
+  - Candidates are filtered to in-stock SKUs at the mapped distributor, excluding SKUs the retailer already buys or has in the draft. At most one suggestion per call (A-7), and the rule's `reason` is what the agent says.
+  - No suggestions while the call's selling is paused (`SELLING_PAUSED`), and no cross-sell/upsell for a retailer in cooldown after being upset by a suggestion (`CROSS_SELL_COOLDOWN_CALLS`, default 1; ADR-018).
+- **Out-of-stock alternative (CS03):** same product at a different pack size first, then the explicit **substitute groups** in the same file (e.g. Parachute 200 ml ↔ Nihar 200 ml, Saffola Gold 1 L ↔ Saffola Active 1 L), then the same brand and category; in stock only. Substitutes are never used as cross-sell.
 - Every item carries a `reason_code` and a short, explainable reason.
 
 **Acceptance:**
@@ -344,9 +352,14 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 
 **Scope:**
 - `LLMAdapter` for Gemini plus `FakeLLM` (scripted tool calls).
-- Tool registry implementing exactly the 17 tools in api_design §13 (§4 rules); tool inputs validated and logged with correlation ID (NFR-27/35).
+- Tool registry implementing exactly the 18 tools in api_design §13 (§4 rules); tool inputs validated and logged with correlation ID (NFR-27/35).
 - Conversation policy prompt: identity check first (A-5), ask rather than guess (NFR-09), one cross-sell (A-7), no discounts (A-6), no claims beyond tool results, escalation triggers.
-- **Escalation triggers:** explicit human request; complaint about a previous order; unsupported request (discount, credit, delivery promise); 2 consecutive failed clarifications on the same item; repeated tool failure.
+- **Escalation triggers:** explicit human request; complaint about a previous order; unsupported request (discount, credit, delivery promise); 2 consecutive failed clarifications on the same item; repeated tool failure; anger persisting after one de-escalation attempt; abusive language (ADR-018).
+- **`SentimentTracker` (ADR-018, FR-19):**
+  - Deterministic signals on each final transcript: an anger/abuse lexicon as data, repeated refusal of the same suggestion, and the interruption rate.
+  - The model's judgement arrives via `report_sentiment`, and the tracker takes the max of all signals. Rise fast, fall after N calm turns.
+  - Effects enforced in code: selling paused at `IRRITATED`+ (recommendation tools return `SELLING_PAUSED`, the open suggestion is recorded as declined); the next-turn policy injects acknowledge/brevity, plus one apology and options at `ANGRY`; escalation for `ABUSIVE` or persistent anger; an angry "yes" is not a confirmation.
+  - Sentiment events are stored with no abusive text.
 - Guardrails in code, not just the prompt: the agent cannot say "order placed" unless `submit_order` returned `SUBMITTED` in this turn. Retailer and distributor IDs are injected from the session.
 - Conversation state (`LISTENING/PROCESSING/SPEAKING/INTERRUPTED`) kept separate from order state.
 - Text transcript persistence (D-10).
@@ -358,6 +371,8 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - With `FakeLLM`, a scripted attempt to call `submit_order` before confirmation is rejected by the backend.
 - An LLM-proposed `retailer_id` argument is impossible (absent from the schemas).
 - Each tool call is logged with name, validated args, result code and latency.
+- With `FakeLLM`: after an `IRRITATED` signal, any `get_recommendations` call is refused for the rest of the call, even if the level drops back to `CALM`. An `ABUSIVE` signal produces an `ABUSIVE_LANGUAGE` escalation. Sentiment changes never alter draft lines.
+- Lexicon unit tests cover Hindi, Hinglish and English phrases, plus false-positive guards: e.g. "nahi chahiye" alone is a refusal, not anger; "bahut badhiya" is not anger.
 
 ### M9 — Scenario test suite (M) — ADR-002, FR-17
 
@@ -369,7 +384,8 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
   - **Tier 2, live:** the real LLM plays the agent; the retailer turns are scripted (or an LLM-simulated retailer for free-form variants). Assertions are on **final state and forbidden events, not wording**. Run on demand and report a pass rate over N runs.
 
 **Acceptance:**
-- 100% of the 19 scenarios and 6 surprise scenarios have fixtures (NFR target).
+- 100% of the 19 workbook scenarios, the project `EX` scenarios and the 6 surprise scenarios have fixtures (NFR target). The fixture set is checked against the `call_scenarios` catalogue.
+- `EX01`–`EX03`: 0 suggestions after anger is detected; committed lines unchanged; escalation recorded where required.
 - Tier 1 is 100% green.
 - Tier 2 pass rate is reported per scenario; the target is agreed after the first baseline (e.g. ≥ 90% over 5 runs).
 - Global invariants (inventory, confirmation, no fabricated order, no history disclosed to the wrong person) are checked after every scenario.
@@ -437,7 +453,7 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 
 ### M14 — Reporting and operator console (S–M) — FR-18
 
-**Scope:** `GET /campaigns/{id}/metrics` (attempts, answer rate, conversion, AOV, average SKUs per order, cross-sell acceptance, escalation rate, duration, submission failures); filters by campaign, segment, language and distributor; a call trace view (campaign → attempt → session → tool calls → order) using correlation IDs (NFR-38). Cost per order uses configured per-minute/per-token cost estimates, labelled as estimates.
+**Scope:** `GET /campaigns/{id}/metrics` (attempts, answer rate, conversion, AOV, average SKUs per order, cross-sell acceptance, escalation rate, duration, submission failures, share of calls where the retailer got upset and share upset right after a suggestion); filters by campaign, segment, language and distributor; a call trace view (campaign → attempt → session → tool calls → order) using correlation IDs (NFR-38). Cost per order uses configured per-minute/per-token cost estimates, labelled as estimates.
 **Acceptance:**
 - Metrics on a seeded set of scenario runs match hand-computed values.
 - One call is fully traceable from a single ID.

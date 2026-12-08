@@ -285,6 +285,11 @@ The suggested quantity is not an order. The retailer must state or
 confirm the actual requirement. The response shall not include
 unavailable products as orderable suggestions.
 
+While the call's selling is paused because the retailer is upset, this
+endpoint returns `SELLING_PAUSED` (HTTP 409, not retryable) instead of
+suggestions. With `include_cross_sell: true`, cross-sell and upsell are
+also skipped for a retailer in cross-sell cooldown (ADR-018).
+
 ## 9. Order APIs
 
 ### POST `/order-drafts`
@@ -566,6 +571,49 @@ Response:
 }
 ```
 
+`reason_code` values: `PREVIOUS_ORDER_COMPLAINT`, `HUMAN_REQUESTED`,
+`UNSUPPORTED_REQUEST`, `RETAILER_DISTRESSED` (anger that persists after a
+de-escalation attempt), `ABUSIVE_LANGUAGE`,
+`REPEATED_CLARIFICATION_FAILURE`, `TOOL_FAILURE`. The `summary` describes
+the situation in neutral words. It never quotes abusive language
+(NFR-50).
+
+### POST `/call-sessions/{session_id}/sentiment-events`
+
+Backs the `report_sentiment` tool (ADR-018). The model reports what it
+perceives, and the backend combines that with its own deterministic
+signals to decide the call's sentiment level. The response gives the
+resulting level and its effects, so the agent knows how to reply.
+
+Request:
+
+``` json
+{
+  "level": "ANGRY",
+  "trigger": "CROSS_SELL",
+  "note": "Retailer annoyed at repeated product suggestion"
+}
+```
+
+`level` ∈ `CALM`, `IRRITATED`, `ANGRY`, `ABUSIVE`. `trigger` ∈
+`CROSS_SELL`, `REPEATED_QUESTION`, `CALL_TIMING`, `PREVIOUS_ORDER`,
+`PRICE`, `OTHER`. The `note` is neutral and never quotes the retailer.
+
+Response:
+
+``` json
+{
+  "call_sentiment": "ANGRY",
+  "selling_paused": true,
+  "apology_due": true,
+  "offer_options": ["FINISH_CURRENT_ORDER", "CALLBACK", "HUMAN"],
+  "escalation_recommended": false
+}
+```
+
+The backend may report a higher level than the model's if its own
+signals are stronger. It never reports a lower one.
+
 ### POST `/call-sessions/{session_id}/do-not-call`
 
 Records the retailer's request not to be called again (CS16). Sets
@@ -663,7 +711,8 @@ Suggested error codes: - `RETAILER_NOT_FOUND` -
 `QUANTITY_AMBIGUOUS` - `INSUFFICIENT_STOCK` -
 `PRICE_UNAVAILABLE` - `DRAFT_VERSION_CONFLICT` - `ORDER_NOT_CONFIRMED` -
 `IDEMPOTENCY_CONFLICT` - `PROVIDER_TIMEOUT` - `TOOL_UNAVAILABLE` -
-`ESCALATION_REQUIRED`
+`ESCALATION_REQUIRED` - `SELLING_PAUSED` (recommendation, cross-sell
+and upsell refused because the retailer is upset; ADR-018)
 
 ## 13. LLM tool contract guidance
 
@@ -688,6 +737,7 @@ Expose a small, bounded tool set to the agent, backed by the APIs above:
   `set_do_not_call`                  Record do-not-call request (CS16)
   `record_market_insight`            Capture a non-order market signal (CS19)
   `end_call`                         Close the session with an outcome (`POST /call-sessions/{id}/complete`), e.g. `WRONG_PERSON` (CS15)
+  `report_sentiment`                 Report perceived retailer sentiment; returns the call's level and effects (ADR-018)
 
 Tools should return structured results. The agent may choose when to
 invoke them, but the backend enforces permissions, validation, state

@@ -44,6 +44,18 @@ agreed after measuring the prototype.
     detected interruption.
 -   **NFR-11:** The agent should make recommendations sparingly and
     relevantly; declining a recommendation must not degrade the service.
+-   **NFR-48:** When the retailer is irritated or angry, the agent shall
+    stay calm, brief and respectful. It shall never argue, blame, use
+    sarcasm, or mirror abusive language, and its next reply shall
+    acknowledge the retailer before anything else (FR-19, ADR-018).
+-   **NFR-49:** Sentiment detection shall not add a sequential model call
+    to a turn. Deterministic signals run on the final transcript in
+    milliseconds, and the model's judgement arrives within the same turn
+    through a tool call.
+-   **NFR-50:** Sentiment labels are derived personal data. Logs and
+    events shall store the level, signal type and phase, but never the
+    abusive words themselves. Sentiment shall not be used to rank or
+    penalise retailers beyond the cross-sell cooldown in FR-19.
 
 ## 4. Reliability and correctness
 
@@ -171,6 +183,10 @@ agreed after measuring the prototype.
 
   Scenario test coverage              All supplied `Call_Scenarios`
                                       represented in automated tests
+
+  Selling after detected anger        0 suggestions made after the
+                                      retailer is `IRRITATED` or worse,
+                                      across all scenario tests
 
   API availability                    Initially use Gemini API for the app.
 

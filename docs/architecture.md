@@ -128,6 +128,11 @@ pricing, and API constraints.
 -   Converts structured business results into natural language.
 -   Never directly accesses database credentials or bypasses business
     services.
+-   Tracks the retailer's sentiment with a `SentimentTracker`
+    (`CALM` → `IRRITATED` → `ANGRY` → `ABUSIVE`). It combines
+    deterministic signals with the model's judgement, and applies the
+    de-escalation policy: selling pauses, apology and options, or
+    escalation (ADR-018, FR-19).
 
 The initial implementation can use a custom Python state machine. A
 graph orchestration framework can be evaluated later if branching,
@@ -158,6 +163,11 @@ for the agent to explain.
 Historical purchases are signals, not proof of current retailer stock.
 The retailer's stated requirement takes precedence over a suggested
 quantity.
+
+The service returns no suggestions while the call's selling is paused
+because the retailer is upset. It also skips cross-sell and upsell for a
+retailer who got upset at a suggestion in a recent call (cooldown,
+FR-19).
 
 ### 4.7 Inventory service
 
@@ -274,6 +284,43 @@ voice/conversation state.
 4.  Agent communicates only the confirmed result.
 5.  Campaign scheduler handles the next action.
 
+### 5.6 Angry or upset retailer (ADR-018)
+
+1.  On each final retailer transcript, the `SentimentTracker` checks the
+    deterministic signals in milliseconds: anger and abuse phrases,
+    repeated refusals, and how often the retailer interrupts. The model
+    may also report sentiment through the `report_sentiment` tool in the
+    same turn.
+2.  The tracker raises the call's sentiment level straight away. It
+    lowers it only after N consecutive calm turns.
+3.  At `IRRITATED` or above, the backend pauses selling for the rest of
+    the call. Any suggestion on the table is recorded as declined, and
+    `get_recommendations` returns `SELLING_PAUSED`.
+4.  The level is fed into the agent's instructions for its next reply:
+    acknowledge first, be brief, and at `ANGRY` apologise once and offer
+    options. If anger persists or the retailer is `ABUSIVE`, the
+    escalation flow (5.5) runs.
+5.  Order state is untouched. A confirmation still needs a clear yes
+    after read-back.
+6.  A sentiment event (level, signal, phase) is stored for the call; no
+    abusive text is logged.
+
+``` mermaid
+stateDiagram-v2
+    [*] --> CALM
+    CALM --> IRRITATED: irritation signal
+    CALM --> ANGRY: anger signal
+    IRRITATED --> ANGRY: anger signal
+    CALM --> ABUSIVE: abuse signal
+    IRRITATED --> ABUSIVE: abuse signal
+    ANGRY --> ABUSIVE: abuse signal
+    IRRITATED --> CALM: N calm turns
+    ANGRY --> IRRITATED: N calm turns
+```
+
+Selling stays paused for the rest of the call even if the level drops
+back to `CALM`. `ABUSIVE` ends with a polite close and an escalation.
+
 ## 6. Order state model
 
 ``` mermaid
@@ -377,4 +424,12 @@ call attempts or successful conversations.
 
   Sensitive call data exposure        Access control, retention,
                                       encryption, and minimal logging
+
+  Agent keeps selling to an angry     Backend pauses selling at
+  retailer                            `IRRITATED`; recommendation tools
+                                      refuse while paused (ADR-018)
+
+  Sentiment misread (sarcasm, loud    Hybrid signals; level rises fast but
+  but friendly speech, regional       falls slowly; a false positive only
+  expressions)                        costs a cross-sell, never an order
   -----------------------------------------------------------------------

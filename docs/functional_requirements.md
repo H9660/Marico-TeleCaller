@@ -152,6 +152,10 @@ a conventional IVR.
 -   The system shall record whether a suggestion was accepted or
     declined for evaluation. Again we should follow `ADR-008` here to check inventory status before recommending anything.
 -   For reference we have a cross-sell-opportunity table in the `Retailer-Preferences` table.
+-   If the retailer shows irritation or anger at any point, including in
+    reaction to a suggestion, the agent shall drop the suggestion
+    immediately, shall not repeat or rephrase it, and shall make no
+    further suggestions for the rest of the call (FR-19, ADR-018).
 
 ### FR-09 --- Quantity and unit understanding (ADR-007)
 
@@ -256,6 +260,10 @@ a conventional IVR.
     the actual escalation result.
 -   Human escalation shall be available as a controlled backend
     operation.
+-   Anger that persists after a de-escalation attempt, abusive language,
+    or anger caused by a complaint shall lead the agent to offer a human
+    representative and, if the retailer accepts or the language is
+    abusive, to create an escalation (FR-19).
 
 ### FR-16 --- Call outcome and persistence
 
@@ -268,6 +276,10 @@ a conventional IVR.
 -   The system shall record key outcomes such as answered, unanswered,
     callback requested, order submitted, no order, complaint, and
     escalated.
+-   The system shall record retailer sentiment changes as structured call
+    events (level, signal source, conversation phase, timestamp). It shall
+    flag calls where the retailer became upset, without storing abusive
+    text in logs (FR-19).
 
 ### FR-17 --- Scenario-driven testing (ADR - 002)
 
@@ -283,9 +295,18 @@ a conventional IVR.
 -   Each scenario shall define initial data, retailer utterances or
     interaction conditions, expected agent behaviour, expected tool
     calls, and expected final state.
+-   Project-authored scenarios supplement the sheet for behaviours it
+    does not cover. They use the `EX` prefix (e.g. `EX01`) so they can
+    never collide with workbook IDs, and they are kept in a versioned
+    file in the repository. The supplied workbook is never edited.
+-   Workbook and project scenarios are stored together in the
+    `call_scenarios` database table with a `source` of `WORKBOOK` or
+    `PROJECT`, as a test catalogue. The runtime agent never reads it
+    (ADR-002).
 -   The prototype shall test at least normal ordering, ambiguity, stock
     constraints, language switching, complaints, callbacks, order
-    quantity changes, and unit ambiguity.
+    quantity changes, unit ambiguity, and an angry or abusive retailer,
+    including anger during a cross-sell (`EX01`–`EX03`).
 -   The implementation shall support repeatable tests using the
     synthetic dataset.
 
@@ -295,8 +316,52 @@ a conventional IVR.
 -   The system should report answer rate, order conversion, average
     order value, average SKUs/order, cross-sell acceptance, escalation
     rate, call duration, and order submission failures.
+-   The system should report the share of calls where the retailer
+    became upset, and how often that happened right after a suggestion.
+    This tells us when cross-selling is hurting the relationship.
 -   The system should support filtering outcomes by campaign, retailer
     segment, language, and distributor where data is available.
+
+### FR-19 --- Retailer sentiment detection and de-escalation (ADR-018)
+
+-   The system shall track the retailer's sentiment on every turn of the
+    call, at one of four levels: `CALM`, `IRRITATED`, `ANGRY`,
+    `ABUSIVE`.
+-   Detection shall combine fast deterministic signals with the
+    language model's judgement (ADR-018):
+    -   Deterministic signals: anger and abuse phrases in Hindi, Hinglish
+        and English (extensible per language), repeated refusal of the
+        same suggestion, and repeated interruptions of the agent.
+    -   The model's judgement, reported through a bounded tool.
+-   Sentiment can rise on a single turn. It falls back only after a
+    configured number of consecutive calm turns.
+-   The backend, not just the prompt, shall enforce these effects:
+    -   **`IRRITATED` or worse:** all selling pauses for the rest of the
+        call. Recommendations, cross-sell and upsell are refused, and any
+        suggestion on the table is recorded as declined. The agent
+        acknowledges the feeling briefly, keeps its replies short, and
+        returns to what the retailer wants.
+    -   **`ANGRY`:** the agent apologises once, calmly and without
+        arguing or blaming, then offers clear options: finish only the
+        order they asked for, a callback at a time they choose, or a
+        human representative. If anger persists after this attempt, or
+        it stems from a complaint, the agent offers escalation.
+    -   **`ABUSIVE`:** the agent stays polite, never mirrors the
+        language, and stops all sales activity. It offers a human
+        callback, records an escalation, and closes the call politely.
+-   Sentiment shall never change committed order state. Lines already in
+    the draft stay as they are unless the retailer changes them.
+-   An angry or sarcastic "yes" ("haan haan, jo karna hai karo") is not an
+    explicit confirmation. The agent shall read back the order and obtain
+    a clear yes before submission (FR-13).
+-   If the retailer asks not to be called again, the do-not-call
+    flow applies (CS16).
+-   If the retailer became upset because of a suggestion, the
+    recommendation service shall skip cross-sell and upsell for that
+    retailer for a configured number of later calls
+    (`CROSS_SELL_COOLDOWN_CALLS`, default 1).
+-   The agent shall not tell the retailer that their sentiment is being
+    tracked or labelled.
 
 ## 4. Core business rules
 
