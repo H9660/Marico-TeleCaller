@@ -179,7 +179,7 @@ No blanks, no orphan foreign keys, and no duplicate keys were found.
 | D-13 | Real Exotel test numbers: who consents, and where is `Synthetic_Contact_ID` mapped to a real test number? | M13 | Mapping only in env/secret config, never in the DB or repo |
 | D-14 | Meaning of "500,000 outlets/day": attempts or connected calls (ADR-014) | M15 | Model both |
 | D-15 | **Inventory staleness**, raised by D-4. FR-10 says to act on "insufficient or stale" inventory. With the current date as the reference, every snapshot (`Last_Updated` 2026-11-20) is already 18+ days old and grows older daily, so any staleness threshold would make all stock unorderable. | M3, M5 | No staleness threshold in the prototype. The snapshot is treated as current stock (the workbook README calls it "the current synthetic stock snapshot"). `snapshot_at` is still returned and logged, and revalidation at submit still happens. A configurable `INVENTORY_MAX_AGE_DAYS` is left unset. |
-| D-16 | **LiveKit or Pipecat** for browser WebRTC (§5.1) | M11 | Leaning **Pipecat**, if S4 confirms it can serve browser WebRTC from inside our Python process without an extra media server. That keeps one deployable (ADR-010). LiveKit is the fallback if Pipecat's WebRTC proves unreliable; it needs a LiveKit server (self-hosted or Cloud). |
+| D-16 | **LiveKit or Pipecat** for browser WebRTC (§5.1) | M11 | Leaning **Pipecat**, if S4 confirms it can serve browser WebRTC from inside our Python process without an extra media server. That keeps one deployable (ADR-010). LiveKit is the fallback if Pipecat's WebRTC proves unreliable; it needs a LiveKit server (self-hosted or Cloud). **S4 (2026-12-08): Pipecat confirmed in-process; recommendation Pipecat, awaiting the owner.** It needs Linux (Docker or WSL) on the Windows dev machine and a TURN relay for Docker Desktop. See `docs/integrations/webrtc.md`. |
 
 ### 7.3 Working assumptions adopted by this plan (all reversible)
 
@@ -244,6 +244,22 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 **Spike code stays out of `backend/`.**
 
 **S2 as done (2026-12-08):** contract note `docs/integrations/sarvam.md` and live probe `scripts/probe_sarvam.py`. The realtime STT (`saaras:v4`) and streaming TTS (`bulbul:v4-flash`) WebSockets work in all 10 languages, with transcript matches of 0.99–1.00 on synthetic speech. Speech overhead is about 0.95 s per turn with tuned endpointing, so the LLM, not Sarvam, decides whether the 2.5 s target is met. There is no TTS cancel message (close the socket and keep a spare one) and no STT confidence score. Assamese has no TTS (D-8 decided). Provider choice: ADR-020, accepted by the owner. The plan's `docs/integrations/gemini.md` became `openai-compatible.md` (S1).
+
+**S4 as done for Pipecat (2026-12-08):** contract note `docs/integrations/webrtc.md`; spike `scripts/spike_webrtc/` (a FastAPI server with a Pipecat echo, test-tone playback and stop; a plain `RTCPeerConnection` page that measures in the browser's audio clock; Dockerfile and compose with a coturn relay). Findings:
+- **In-process: yes.** Pipecat's SmallWebRTC signalling and media run inside our FastAPI app, in the same event loop, with no media server (ADR-010).
+- **What our code sees:** 16 kHz PCM16 mono input frames (Sarvam's STT format), output frames in, and one call to interrupt, which drops queued audio. That fits the §5.1 guardrails. Pipecat adds its own client-protocol processor (RTVI) to every pipeline; it is harmless and carries no business logic.
+- **Windows:** it does not run natively, because Smart App Control blocks aiortc's SRTP binding and Pipecat's resampler. WSL has no network on this machine. So voice work runs in Docker (Linux) or CI.
+- **Docker Desktop:** direct ICE fails (container addresses, mDNS, random UDP ports). A local TURN relay (coturn) fixes it, and an internet demo needs TURN anyway.
+- **Measured** (synthetic beep, Chrome → TURN on localhost → Docker):
+  - echo round trip p50 353–455 ms, of which the server took about 135 ms, partly an echo-only backlog;
+  - "stop" message → silence p50 216–323 ms, within 500 ms in 22 of 25 runs (the misses were data-channel delays, which server-side barge-in won't have);
+  - 20–24% of a CPU core per call.
+- **LiveKit was not spiked.** Pipecat met the in-process requirement, and LiveKit adds a server and a native SDK. It can be spiked if the owner wants a comparison.
+- **For M11:**
+  - `pipecat-ai[webrtc]` becomes an optional dependency of the voice transport, imported only by `BrowserTransport`;
+  - gateway logic is tested against `FakeTransport` everywhere, and `BrowserTransport` in Docker and CI;
+  - the compose file gains a coturn service;
+  - TURN credentials come from settings.
 
 **S1 as done (2026-12-08):** the scope changed by owner decision to a provider-agnostic model layer (ADR-019).
 - **Contract notes:** `docs/integrations/openai-compatible.md` (OpenAI, Gemini's compatibility layer, vLLM, Ollama, llama.cpp) and `docs/integrations/anthropic.md`. Both were written from official docs, and every unconfirmed point is marked.
