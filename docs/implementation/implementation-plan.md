@@ -347,6 +347,19 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - **Out-of-stock alternative (CS03):** same product at a different pack size first, then the explicit **substitute groups** in the same file (e.g. Parachute 200 ml ↔ Nihar 200 ml, Saffola Gold 1 L ↔ Saffola Active 1 L), then the same brand and category; in stock only. Substitutes are never used as cross-sell.
 - Every item carries a `reason_code` and a short, explainable reason.
 
+**As built (M6):**
+- Pure rules in `recommendations/engine.py` (no database or clock); `service.py` loads the data and enforces call-level rules. Thresholds live in `RecommendationConfig`: due ratio 0.8, 30 days per month, one cross-sell per call, default limit 3.
+- Due: days since the last order ≥ 0.8 × (30 × last order ÷ average monthly). A future-dated order is never due (M3 finding).
+- Suggested quantity = max(MOQ, average monthly × frequency ÷ 30), capped at stock. A product needs at least one MOQ in stock to be offered.
+- Stock is checked against the mapped distributor. A due product that is out of stock is replaced by its first in-stock substitute (CS03), with `replaces_sku_id` set.
+- Items already in the draft are never suggested, whether replenishment, substitute or cross-sell.
+- A workbook "No clear opportunity" suppresses cross-sell and basket upsells alike. This is stricter than the plan text, which mentioned only the workbook opportunity.
+- A cross-sell takes one slot only when there is room for a replenishment item too (limit ≥ 2), so a small limit never drops the retailer's own items.
+- Selling paused (ADR-018) raises `SELLING_PAUSED`. Cooldown is passed in by the caller, because it is not stored until the sentiment tracker (M8) and call sessions (M7) exist.
+- Do-not-call is not checked here. Campaign eligibility (M7) decides who is called, so recommendations for a DND retailer are still computed. The engine is not the gate for calls.
+- Golden files for R001–R005 were reviewed by hand. They are regenerated only with `REGENERATE_GOLDEN=1`.
+- Tests: 54 for M6, including the 100-retailer property check (no suggestion is out of stock, and no suggested quantity exceeds stock).
+
 **Acceptance:**
 - No recommendation is ever for a 0-stock SKU at the retailer's mapped distributor (property test across all 100 retailers).
 - Golden-file outputs for 5 fixed retailers are stable.

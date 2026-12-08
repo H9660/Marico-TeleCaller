@@ -1,0 +1,44 @@
+{
+  "retailer_id": "R004",
+  "distributor_id": "D001",
+  "as_of": "2026-11-20",
+  "items": [
+    {
+      "sku_id": "P018",
+      "product_name": "Nihar Naturals Coconut Oil",
+      "kind": "REPLENISHMENT",
+      "reason_code": "HISTORICAL_REPLENISHMENT",
+      "reason": "You last ordered Nihar Naturals Coconut Oil 25 days ago and usually reorder about every 17 days.",
+      "suggested_quantity": 3,
+      "available_stock_units": 77,
+      "quantity_is_suggestion_only": true,
+      "replaces_sku_id": null,
+      "rule_id": null
+    },
+    {
+      "sku_id": "P013",
+      "product_name": "Livon Serum",
+      "kind": "REPLENISHMENT",
+      "reason_code": "HISTORICAL_REPLENISHMENT",
+      "reason": "You last ordered Livon Serum 38 days ago and usually reorder about every 30 days.",
+      "suggested_quantity": 8,
+      "available_stock_units": 49,
+      "quantity_is_suggestion_only": true,
+      "replaces_sku_id": null,
+      "rule_id": null
+    },
+    {
+      "sku_id": "P014",
+      "product_name": "Set Wet Hair Gel",
+      "kind": "CROSS_SELL",
+      "reason_code": "WORKBOOK_OPPORTUNITY",
+      "reason": "Livon / Set Wet personal care cross-sell",
+      "suggested_quantity": null,
+      "available_stock_units": 41,
+      "quantity_is_suggestion_only": true,
+      "replaces_sku_id": null,
+      "rule_id": null
+    }
+  ],
+  "cross_sell_suppressed": null
+}

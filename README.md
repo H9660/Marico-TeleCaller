@@ -22,7 +22,8 @@ interprets and talks (ADR-001).
 | M3 Catalogue, retailer context, inventory | Done |
 | M4 Quantity and unit resolution | Done |
 | M5 Order state machine and submission | Done |
-| M6 onwards | Not started |
+| M6 Recommendations and cross-sell | Done |
+| M7 onwards | Not started |
 
 ## Layout
 

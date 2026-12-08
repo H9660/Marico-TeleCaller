@@ -1,0 +1,44 @@
+{
+  "retailer_id": "R002",
+  "distributor_id": "D001",
+  "as_of": "2026-11-20",
+  "items": [
+    {
+      "sku_id": "P008",
+      "product_name": "Saffola Active",
+      "kind": "REPLENISHMENT",
+      "reason_code": "HISTORICAL_REPLENISHMENT",
+      "reason": "You last ordered Saffola Active 45 days ago and usually reorder about every 15 days.",
+      "suggested_quantity": 4,
+      "available_stock_units": 6,
+      "quantity_is_suggestion_only": true,
+      "replaces_sku_id": null,
+      "rule_id": null
+    },
+    {
+      "sku_id": "P015",
+      "product_name": "Set Wet Deodorant",
+      "kind": "REPLENISHMENT",
+      "reason_code": "HISTORICAL_REPLENISHMENT",
+      "reason": "You last ordered Set Wet Deodorant 43 days ago and usually reorder about every 15 days.",
+      "suggested_quantity": 5,
+      "available_stock_units": 115,
+      "quantity_is_suggestion_only": true,
+      "replaces_sku_id": null,
+      "rule_id": null
+    },
+    {
+      "sku_id": "P020",
+      "product_name": "Saffola Peanut Butter",
+      "kind": "REPLENISHMENT",
+      "reason_code": "HISTORICAL_REPLENISHMENT",
+      "reason": "You last ordered Saffola Peanut Butter 37 days ago and usually reorder about every 15 days.",
+      "suggested_quantity": 5,
+      "available_stock_units": 65,
+      "quantity_is_suggestion_only": true,
+      "replaces_sku_id": null,
+      "rule_id": null
+    }
+  ],
+  "cross_sell_suppressed": "NO_CLEAR_OPPORTUNITY"
+}

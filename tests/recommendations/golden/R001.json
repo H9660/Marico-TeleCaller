@@ -1,0 +1,44 @@
+{
+  "retailer_id": "R001",
+  "distributor_id": "D001",
+  "as_of": "2026-11-20",
+  "items": [
+    {
+      "sku_id": "P005",
+      "product_name": "Parachute Advansed Aloe Vera",
+      "kind": "REPLENISHMENT",
+      "reason_code": "HISTORICAL_REPLENISHMENT",
+      "reason": "You last ordered Parachute Advansed Aloe Vera 42 days ago and usually reorder about every 15 days.",
+      "suggested_quantity": 6,
+      "available_stock_units": 38,
+      "quantity_is_suggestion_only": true,
+      "replaces_sku_id": null,
+      "rule_id": null
+    },
+    {
+      "sku_id": "P016",
+      "product_name": "Parachute Hair Cream",
+      "kind": "REPLENISHMENT",
+      "reason_code": "HISTORICAL_REPLENISHMENT",
+      "reason": "You last ordered Parachute Hair Cream 28 days ago and usually reorder about every 15 days.",
+      "suggested_quantity": 2,
+      "available_stock_units": 154,
+      "quantity_is_suggestion_only": true,
+      "replaces_sku_id": null,
+      "rule_id": null
+    },
+    {
+      "sku_id": "P006",
+      "product_name": "Saffola Gold",
+      "kind": "CROSS_SELL",
+      "reason_code": "WORKBOOK_OPPORTUNITY",
+      "reason": "Saffola Gold replenishment",
+      "suggested_quantity": null,
+      "available_stock_units": 13,
+      "quantity_is_suggestion_only": true,
+      "replaces_sku_id": null,
+      "rule_id": null
+    }
+  ],
+  "cross_sell_suppressed": null
+}
