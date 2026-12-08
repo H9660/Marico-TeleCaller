@@ -27,7 +27,7 @@ interprets and talks (ADR-001).
 | M8 Agent orchestrator, text channel | Done |
 | S1 Model adapters (Gemini/OpenAI/Anthropic/SLM, `BRAIN` switch) | Done; Gemini live round trip confirmed (`pytest -m live tests/live`). Claude Code headless test brain added 2026-12-09 (owner testing only) |
 | S2 Sarvam STT/TTS spike (contract note, live probe, ADR-020 accepted) | Done; 10 languages measured (`scripts/probe_sarvam.py`) |
-| S4 Browser WebRTC spike, Pipecat (contract note, echo/stop spike, measured) | Done for Pipecat; D-16 recommendation Pipecat, awaiting the owner |
+| S4 Browser WebRTC spike, Pipecat (contract note, echo/stop spike, measured) | Done; D-16 decided: Pipecat (ADR-017 amendment) |
 | M9 Scenario suite (28 fixtures, tier 1 in CI, tier 2 live + Gemini grader, identity check A-5) | Tier 1 done; tier 2 baseline pending (Gemini top-up) |
 | M10 Language manager (detection, switching, D-8 fallback for Assamese) | Done; CS05 tier 2 pending (Gemini top-up) |
 | M11 onwards | Not started |

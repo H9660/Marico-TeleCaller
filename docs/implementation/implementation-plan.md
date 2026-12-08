@@ -31,7 +31,7 @@ Critical path to a demo: **M1 → M2 → M3 → M4 → M5 → M8 → M9 → M11*
 | 013 | Interrupted output treated as unplayed | Context text is ambiguous; see C-9 |
 | 014 | Design for 500k/day; Exotel AgentStream | The Exotel decision is embedded here; see C-6 |
 | 016 | Internal order format + distributor mapping | Binding for the *internal* format; the external schema is unknown (C-4) |
-| 017 | WebRTC (browser) + Exotel WebSocket (phone) behind one Voice Gateway | Summarised in §5.1; LiveKit vs Pipecat still open (D-16) |
+| 017 | WebRTC (browser) + Exotel WebSocket (phone) behind one Voice Gateway | Summarised in §5.1; browser transport Pipecat (D-16, amendment 2026-12-08) |
 | 018 | Per-turn retailer sentiment with backend-enforced de-escalation | Implemented in M6 (selling pause, cooldown) and M8 (tracker, policy); scenarios EX01–EX03 |
 
 The open items that remain after acceptance are listed at the end of `ADR.md` and mapped to milestones in §7.2.
@@ -150,7 +150,7 @@ No blanks, no orphan foreign keys, and no duplicate keys were found.
 | D-2 | Box/case conversion source | Same as C-1 | — |
 | — | Angry/abusive retailer handling | **Per-turn sentiment tracking (`CALM`/`IRRITATED`/`ANGRY`/`ABUSIVE`) with backend-enforced de-escalation**: selling pauses at `IRRITATED`, apology and options at `ANGRY`, escalation for persistent anger or abuse, a cross-sell cooldown, and no change to order state. New project scenarios `EX01`–`EX03` stored with the workbook scenarios in `call_scenarios`; the supplied workbook is not edited. | ADR-018 (new), ADR-002 amendment, FR-08/15/16/17/18/19 (FR-19 new), NFR-48–50, architecture §4.4/§4.6/§5.6, api_design (`report_sentiment`, sentiment-events, `SELLING_PAUSED`, escalation reasons) |
 | D-4 | As-of date for recency calculations | **Use the current date.** `days_since_last_order` = today (IST) − `Order_Date`; the stored `Days_Since_Last_Order` column (relative to 2026-11-20) is not used at runtime. The clock stays injectable, so tests pin a fixed date. Consequences are in A-9, A-10 and D-15. | Plan only |
-| D-7 | Browser audio transport | **WebRTC via LiveKit or Pipecat for the browser; Exotel bidirectional WebSocket for phone; one shared Voice Gateway and Agent Orchestrator** (§5.1). The LiveKit vs Pipecat choice is open (D-16). | **ADR-017** (accepted); plan §5.1 |
+| D-7 | Browser audio transport | **WebRTC via LiveKit or Pipecat for the browser; Exotel bidirectional WebSocket for phone; one shared Voice Gateway and Agent Orchestrator** (§5.1). The LiveKit vs Pipecat choice: Pipecat (D-16, decided 2026-12-08). | **ADR-017** (accepted); plan §5.1 |
 | — | Demo channel (2026-12-09) | **The demo is browser-based voice.** Exotel phone calls (M13) are integrated later and are not on the demo path. Next demo work: rebase M11 on `main`, a page to start a call, then the first live Hindi/English voice calls. | Plan only (consistent with the §9 risk row) |
 
 ### 7.1 Open conflicts (document vs document, or document vs data)
@@ -180,7 +180,7 @@ No blanks, no orphan foreign keys, and no duplicate keys were found.
 | D-13 | Real Exotel test numbers: who consents, and where is `Synthetic_Contact_ID` mapped to a real test number? | M13 | Mapping only in env/secret config, never in the DB or repo |
 | D-14 | Meaning of "500,000 outlets/day": attempts or connected calls (ADR-014) | M15 | Model both |
 | D-15 | **Inventory staleness**, raised by D-4. FR-10 says to act on "insufficient or stale" inventory. With the current date as the reference, every snapshot (`Last_Updated` 2026-11-20) is already 18+ days old and grows older daily, so any staleness threshold would make all stock unorderable. | M3, M5 | No staleness threshold in the prototype. The snapshot is treated as current stock (the workbook README calls it "the current synthetic stock snapshot"). `snapshot_at` is still returned and logged, and revalidation at submit still happens. A configurable `INVENTORY_MAX_AGE_DAYS` is left unset. |
-| D-16 | **LiveKit or Pipecat** for browser WebRTC (§5.1) | M11 | Leaning **Pipecat**, if S4 confirms it can serve browser WebRTC from inside our Python process without an extra media server. That keeps one deployable (ADR-010). LiveKit is the fallback if Pipecat's WebRTC proves unreliable; it needs a LiveKit server (self-hosted or Cloud). **S4 (2026-12-08): Pipecat confirmed in-process; recommendation Pipecat, awaiting the owner.** It needs Linux (Docker or WSL) on the Windows dev machine and a TURN relay for Docker Desktop. See `docs/integrations/webrtc.md`. |
+| D-16 | **LiveKit or Pipecat** for browser WebRTC (§5.1) | M11 | Leaning **Pipecat**, if S4 confirms it can serve browser WebRTC from inside our Python process without an extra media server. That keeps one deployable (ADR-010). LiveKit is the fallback if Pipecat's WebRTC proves unreliable; it needs a LiveKit server (self-hosted or Cloud). **Decided 2026-12-08: Pipecat** (ADR-017 amendment), after S4 confirmed it runs in-process. It needs Linux (Docker or WSL) on the Windows dev machine and a TURN relay for Docker Desktop. See `docs/integrations/webrtc.md`. |
 
 ### 7.3 Working assumptions adopted by this plan (all reversible)
 

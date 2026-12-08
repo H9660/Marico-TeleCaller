@@ -672,6 +672,16 @@ common Agent Orchestrator:
 - **No assumed contracts.** The Exotel transport is built only from Exotel's official streaming documentation, recorded as a contract note before implementation.
 - **The LiveKit vs Pipecat choice is open.** It is made after a proof of concept covering latency, stop-playback control, raw-frame access, whether it runs inside the application process, TURN needs beyond localhost, and Windows development support. LiveKit requires a LiveKit server (self-hosted or LiveKit Cloud); that is acceptable as external media infrastructure, but application modules stay in the monolith.
 
+**Amendment (2026-12-08, owner decision D-16): Pipecat.** The browser transport uses Pipecat's SmallWebRTC transport (`pipecat-ai[webrtc]`), on the evidence of spike S4 (`docs/integrations/webrtc.md`):
+- signalling and media run inside the FastAPI process with no media server, so the deployable stays one (ADR-010);
+- the gateway sees PCM16 frames in and out and one interruption call that drops queued playback. Stop-to-silence was p50 216–323 ms in the spike.
+
+Consequences of the choice:
+- **No native Windows development.** Smart App Control blocks aiortc's SRTP binding, so the voice transport is developed and tested in Docker (Linux) and CI. Pipecat is an optional dependency imported only by the browser transport.
+- **A TURN relay (coturn) is part of the setup** for Docker Desktop and for any demo over the internet. Its credentials come from settings.
+- **Capacity:** one browser call costs about a fifth of a CPU core. The browser path is for the demo; volume goes through Exotel.
+- **LiveKit was not spiked.** It stays the fallback if Pipecat's WebRTC proves unreliable on real networks.
+
 ### Consequences
 
 **Positive**
@@ -930,7 +940,7 @@ open and are tracked in `docs/implementation/implementation-plan.md`
 - [ ] Definition and workload assumptions behind 500,000 calls/day.
 - [x] Dynamic language detection and switching during calls (ADR-015).
 - [x] Voice transport: WebRTC for the browser, Exotel WebSocket for phone, one Voice Gateway (ADR-017).
-- [ ] LiveKit vs Pipecat for browser WebRTC (ADR-017; plan D-16, spike S4).
+- [x] LiveKit vs Pipecat for browser WebRTC (ADR-017; plan D-16, spike S4): Pipecat (ADR-017 amendment, 2026-12-08).
 - [x] Angry/abusive retailer handling: sentiment tracking with backend-enforced de-escalation (ADR-018).
 - [ ] Sentiment thresholds (calm turns to step down, interruption rate) and lexicon coverage beyond Hindi/Hinglish/English (ADR-018).
 - [x] Whether the STT provider exposes acoustic emotion signals (ADR-018; spike S2): no. Realtime STT returns text, language and VAD events only, so sentiment stays text-based.
