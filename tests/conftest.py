@@ -161,6 +161,7 @@ def committed(db_engine):
             "conversation_turns",
             "conversations",
             "language_events",
+            "voice_turns",
             "call_languages",
             "callbacks",
             "escalations",

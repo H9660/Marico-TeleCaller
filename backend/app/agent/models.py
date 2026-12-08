@@ -52,6 +52,8 @@ class ConversationTurn(Base):
     turn_no: Mapped[int] = mapped_column(Integer)
     speaker: Mapped[str] = mapped_column(String(16))  # RETAILER | AGENT | SYSTEM
     text: Mapped[str] = mapped_column(Text)
+    # Voice: the retailer cut this agent turn short; `text` holds only what was heard (ADR-013).
+    interrupted: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

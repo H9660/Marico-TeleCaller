@@ -20,6 +20,7 @@ class IdPrefix(StrEnum):
     TURN = "TURN"
     SENTIMENT = "SENT"
     LANGUAGE_EVENT = "LANG"
+    VOICE_TURN = "VT"
     SUGGESTION = "SUG"
     INSIGHT = "INS"
     ESCALATION = "ESC"

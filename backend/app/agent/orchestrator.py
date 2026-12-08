@@ -14,6 +14,7 @@ If the model fails or runs out of time, the retailer hears a controlled fallback
 """
 
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
@@ -98,6 +99,9 @@ class TurnResult:
     submitted_order: OrderRecord | None
     draft: DraftView | None
     language: str  # the language of this reply and the next turn (LLM prompt, TTS voice)
+    turn_no: int = 0
+    model_ms: int = 0  # time waiting for the model, all steps of the turn
+    tool_ms: int = 0  # time in tools, all calls of the turn
     notes: list[str] = field(default_factory=list)
 
 
@@ -227,6 +231,10 @@ def _history(session: Session, session_id: str) -> list[Message]:
     for row in reversed(rows):
         if row.speaker == "RETAILER" and row.text:
             messages.append(Message("user", row.text))
+        elif row.speaker == "AGENT" and row.interrupted:
+            # Only what the retailer heard is kept (ADR-013); the model is told it was cut off.
+            heard = f"{row.text} " if row.text else ""
+            messages.append(Message("assistant", f"{heard}[interrupted by the retailer]"))
         elif row.speaker == "AGENT" and row.text:
             messages.append(Message("assistant", row.text))
     return messages
@@ -280,6 +288,35 @@ def _earlier_actions(session: Session, conv: Conversation) -> list[str]:
         brief = ", ".join(f"{k}={args[k]}" for k in _ACTION_FIELDS if args.get(k) is not None)
         done.append(f"turn {row.turn_no} {row.tool_name}({brief}) -> {row.result_code}")
     return done
+
+
+def record_interruption(
+    session: Session, clock: Clock, session_id: str, turn_no: int, heard_text: str
+) -> None:
+    """The retailer cut the agent's reply short (voice barge-in, ADR-013).
+
+    The agent turn keeps only the text that was played in full, and is flagged, so unheard
+    text is never treated as said. An interrupted read-back is not a read-back: the order must
+    be read back again before a yes can confirm it (FR-13).
+    """
+    conv = session.scalar(
+        select(Conversation).where(Conversation.session_id == session_id).with_for_update()
+    )
+    if conv is None:
+        raise AppError("CONVERSATION_NOT_OPEN", "Open the conversation first.", http_status=409)
+    row = session.scalar(
+        select(ConversationTurn).where(
+            ConversationTurn.session_id == session_id,
+            ConversationTurn.turn_no == turn_no,
+            ConversationTurn.speaker == "AGENT",
+        )
+    )
+    if row is not None:
+        row.text = heard_text if row.text else ""  # a stored transcript stays off when off
+        row.interrupted = True
+    conv.read_back_version = None
+    conv.updated_at = clock.now()
+    session.flush()
 
 
 def _base_messages(
@@ -518,10 +555,13 @@ def run_turn(
     )
     results: list[ToolResult] = []
     reply_text: str | None = None
+    model_s = 0.0
     fallback = False
     try:
         for _ in range(MAX_STEPS):
+            asked = time.perf_counter()
             step = _ask_model(llm, messages, timeout_seconds)
+            model_s += time.perf_counter() - asked
             if not isinstance(step, ToolCalls):
                 reply_text = step.text
                 break
@@ -601,5 +641,8 @@ def run_turn(
         ),
         draft=draft,
         language=spoken.current,
+        turn_no=turn_no,
+        model_ms=int(model_s * 1000),
+        tool_ms=sum(r.latency_ms for r in results),
         notes=notes,
     )
