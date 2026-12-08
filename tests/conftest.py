@@ -21,9 +21,11 @@ from sqlalchemy.orm import Session
 from app.core.clock import FixedClock
 from app.core.config import Settings
 from app.core.db import database_is_reachable, make_engine, make_session_factory
+from app.ingestion.service import ingest_workbook
 from app.main import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
+WORKBOOK_PATH = ROOT / "docs" / "Marico_Synthetic_Data.xlsx"
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://marico:marico@localhost:5432/marico_test"
 )
@@ -61,6 +63,9 @@ def db_engine(test_settings: Settings) -> Iterator[Engine]:
             pytest.fail(message)
         pytest.skip(message)
     run_migrations(engine)
+    # Seed the reference data once; each test's own changes are rolled back.
+    with make_session_factory(engine)() as session, session.begin():
+        ingest_workbook(session, WORKBOOK_PATH)
     yield engine
     engine.dispose()
 
@@ -94,3 +99,28 @@ def db_client(
     app = create_app(test_settings, clock=fixed_clock, engine=db_engine)
     with TestClient(app, raise_server_exceptions=False) as c:
         yield c
+
+
+@pytest.fixture
+def count_queries(db_session):
+    """Usage: `with count_queries() as counter: ...; assert counter.n == 2`."""
+    from contextlib import contextmanager
+
+    from sqlalchemy import event
+
+    @contextmanager
+    def _counting():
+        class Counter:
+            n = 0
+
+        def _on_execute(*_args, **_kwargs):
+            Counter.n += 1
+
+        connection = db_session.connection()
+        event.listen(connection, "before_cursor_execute", _on_execute)
+        try:
+            yield Counter
+        finally:
+            event.remove(connection, "before_cursor_execute", _on_execute)
+
+    return _counting

@@ -19,7 +19,8 @@ interprets and talks (ADR-001).
 |---|---|
 | M1 Project skeleton | Done |
 | M2 Schema and workbook ingestion | Done |
-| M3 onwards | Not started |
+| M3 Catalogue, retailer context, inventory | Done |
+| M4 onwards | Not started |
 
 ## Layout
 
@@ -27,9 +28,9 @@ interprets and talks (ADR-001).
 backend/app/
   core/            config, clock, IDs, errors, JSON logging, correlation IDs, DB
   api/             HTTP routers (health so far)
-  catalogue/       products                          (Product_Master)
-  retailers/       retailers, preferences, history   (Retailer_Master, _Preferences, Purchase_History)
-  inventory/       distributor stock                 (Distributor_Inventory)
+  catalogue/       products, pack sizes, spoken product matching (Product_Master; lexicon.json)
+  retailers/       retailer context bundle           (Retailer_Master, _Preferences, Purchase_History)
+  inventory/       stock checks vs mapped distributor (Distributor_Inventory)
   recommendations/ cross-sell mapping (cross_sell_map.json)
   language/        workbook language name -> code
   ingestion/       workbook parsing, data-quality report, loader

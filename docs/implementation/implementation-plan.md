@@ -272,7 +272,7 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - "Parachute small bottle" returns ≥ 2 candidates (P002/P004/P005), and "Parachute 500 ml" returns P001 uniquely.
 - The inventory check for a retailer of D005 on P006 returns `OUT_OF_STOCK`, and the same SKU for a D001 retailer returns `AVAILABLE`.
 - The context bundle exposes no field absent from the workbook.
-- Context retrieval is one round-trip, with independent reads run concurrently (NFR-04/06).
+- Context retrieval takes two indexed queries (profile+preferences joined, then purchase history), with no per-SKU queries; bulk stock for a distributor is one query (NFR-04/06). Enforced by query-count tests.
 - `days_since_last_order` is computed as clock date (IST) − `Order_Date` (D-4). With the clock pinned to 2026-11-20 it equals the stored column for all 1,000 rows, which is a cross-check test.
 - Inventory responses include `snapshot_at`, and no staleness rejection is applied (D-15).
 
