@@ -34,7 +34,7 @@ interprets and talks (ADR-001).
 | M12 Reliability and failure modes (`feat/m12-reliability`, stacked on M11) | Built: fault-injection suite green; merges after M11 |
 | M13 Phone calls: Twilio for the demo, Exotel kept (`feat/m13-exotel`, stacked on M12) | Paused: built and tested; live Twilio trial calls end before the audio stream opens (see plan) |
 | M14 Reporting and operator console (`feat/m14-reporting`, stacked on M13) | Built: metrics, filters, call trace, /reports page |
-| M15 | Not started |
+| M15 Submission deliverables (`feat/m15-deliverables`) | Documents B-E, demo script and slides in `docs/deliverables/`; rehearsal pending |
 
 ## Layout
 

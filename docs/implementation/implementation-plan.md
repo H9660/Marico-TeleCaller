@@ -866,6 +866,22 @@ Also: a demo script, and a rehearsal of all 6 surprise scenarios in random order
 - Each document traces its claims to code, config or measurements.
 - Scalability Approach: 2–3 slides explaining how the solution can be scaled from a pilot to 5 lakh retailers across geographies and languages.
 Solution Presentation (PDF/PPT): Maximum 5 slides covering the solution architecture, technology stack and key integrations.
+
+**Built (2026-12-10, branch `feat/m15-deliverables`):** `docs/deliverables/`
+- **Documents:** B (architecture, capacity model, roadmap to 5 lakh a day), C (business logic),
+  D (business impact), E (future roadmap).
+- **Demo script** covering the six surprise scenarios.
+- **Slides:** the 5-slide solution presentation and the 3-slide scalability approach (`.pptx`
+  and PDF).
+
+Each figure is labelled as measured, config, vendor or assumption. The capacity model models
+both readings of D-14 (attempts and connected calls).
+
+**Acceptance:**
+- **Met:** documents trace their claims to code, config or measurements.
+- **Met:** slides delivered (5 + 3).
+- **Pending:** the rehearsal of the surprise scenarios by voice, which needs the owner. Record
+  it in the table at the end of `demo-script.md`.
 ---
 
 ## 9. Testing strategy
