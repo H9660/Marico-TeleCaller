@@ -277,20 +277,25 @@ def test_twilio_urls_and_channels(test_settings, db_engine, committed):
     )
 
 
-def test_twilio_fetches_the_calls_instructions_only_with_signature_and_token(
+def test_twilio_fetches_the_calls_instructions_with_the_call_token(
     test_settings, db_engine, committed
 ):
+    """Live call, 2026-12-10: Twilio's instructions fetch arrived unsigned. The per-call token
+    is what authenticates it. A wrong token is refused, and a present but invalid signature too."""
     client = FakeTelephonyClient()
     with TestClient(_twilio_app(test_settings, db_engine, FakeLLM([]), client)) as http:
         session_id, token = _place(http, client)
         path = f"/telephony/twilio/twiml/{session_id}/{token}"
         fields = {"CallSid": "CA1", "AccountSid": "ACacct", "CallStatus": "in-progress"}
-        assert http.post(path, data=fields).status_code == 403  # unsigned
-        wrong = _signed_post(http, f"/telephony/twilio/twiml/{session_id}/nope", fields)
-        assert wrong.status_code == 403  # signed, but not this call's token
+        wrong_token = http.post(f"/telephony/twilio/twiml/{session_id}/nope", data=fields)
+        assert wrong_token.status_code == 403
+        bad_signature = http.post(path, data=fields, headers={"X-Twilio-Signature": "AAAA"})
+        assert bad_signature.status_code == 403
+        unsigned = http.post(path, data=fields)
+        assert unsigned.status_code == 200
         ok = _signed_post(http, path, fields)
-    assert ok.status_code == 200 and ok.headers["content-type"].startswith("text/xml")
-    assert ok.text == (
+    assert ok.status_code == 200 and unsigned.headers["content-type"].startswith("text/xml")
+    assert unsigned.text == (
         "<Response><Connect><Stream url="
         f'"wss://demo.example.org/telephony/twilio/stream/{session_id}/{token}"/>'
         "</Connect></Response>"

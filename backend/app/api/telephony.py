@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 from typing import Any
+from urllib.parse import parse_qsl
 
 from fastapi import APIRouter, Request, Response, WebSocket
 from pydantic import BaseModel, ConfigDict, Field
@@ -239,17 +240,42 @@ async def exotel_status(session_id: str, token: str, request: Request) -> dict[s
     return await _apply_status(request, session_id, token, fields.get("Status", ""))
 
 
-def _check_twilio_signature(request: Request, fields: list[tuple[str, str]]) -> None:
-    """With TWILIO_AUTH_TOKEN set, the request must carry Twilio's signature over the exact
-    URL it was given (our public address plus this path) and its form fields."""
+async def _twilio_fields(request: Request) -> list[tuple[str, str]]:
+    """The form exactly as Twilio encoded it: the raw body, decoded by the standard library
+    with blank values kept. No framework handling sits between Twilio's signature and us."""
+    body = (await request.body()).decode("utf-8", errors="replace")
+    return parse_qsl(body, keep_blank_values=True)
+
+
+def _check_twilio_signature(
+    request: Request, fields: list[tuple[str, str]], *, required: bool = True
+) -> None:
+    """With TWILIO_AUTH_TOKEN set, a request that carries Twilio's signature must match the exact
+    URL it was given (our public address plus this path) and its form fields. A request with
+    no signature is refused only when `required`: Twilio's instructions fetch arrived unsigned
+    on the first live call (2026-12-10), so that path relies on the per-call token instead."""
     settings = request.app.state.settings
     if settings.twilio_auth_token is None:
+        return
+    if not required and not request.headers.get("X-Twilio-Signature"):
         return
     url = (settings.public_base_url or "").rstrip("/") + request.url.path
     if request.url.query:
         url += "?" + request.url.query
     secret = settings.twilio_auth_token.get_secret_value()
-    if not twilio_signature_valid(secret, url, fields, request.headers.get("X-Twilio-Signature")):
+    signature = request.headers.get("X-Twilio-Signature")
+    if not twilio_signature_valid(secret, url, fields, signature):
+        # Names and shapes only, never values: enough to see what Twilio signed differently.
+        log.warning(
+            "twilio_signature_invalid",
+            extra={
+                "endpoint": request.url.path.split("/")[3],
+                "has_signature": bool(signature),
+                "field_names": sorted(name for name, _ in fields),
+                "query_present": bool(request.url.query),
+                "content_type": request.headers.get("content-type", ""),
+            },
+        )
         raise AppError("TELEPHONY_FORBIDDEN", "Not a valid Twilio request.", http_status=403)
 
 
@@ -258,8 +284,8 @@ async def twilio_twiml(session_id: str, token: str, request: Request) -> Respons
     """Twilio fetches the call's instructions when the call is answered: connect its audio to
     our WebSocket. A trial account refuses inline TwiML, hence this URL (contract note)."""
     state = request.app.state
-    fields = await _json_or_form(request)
-    _check_twilio_signature(request, fields)
+    fields = await _twilio_fields(request)
+    _check_twilio_signature(request, fields, required=False)  # the token is checked below
 
     def check() -> None:
         with state.session_factory() as session:
@@ -272,6 +298,6 @@ async def twilio_twiml(session_id: str, token: str, request: Request) -> Respons
 
 @twilio_routes.post("/status/{session_id}/{token}")
 async def twilio_status(session_id: str, token: str, request: Request) -> dict[str, Any]:
-    fields = await _json_or_form(request)
+    fields = await _twilio_fields(request)
     _check_twilio_signature(request, fields)
     return await _apply_status(request, session_id, token, dict(fields).get("CallStatus", ""))
