@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GT Telecalling Agent: reports</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/call/theme.css">
+<style>
+body { min-height: 100%; height: auto; }
+.workspace { display: flex; flex-direction: column; gap: 16px; padding: 16px var(--gutter) 32px; max-width: 1440px; width: 100%; margin: 0 auto; }
+.session-context { display: flex; align-items: center; justify-content: space-between; }
+.workspace-title { display: flex; align-items: center; gap: 12px; }
+.workspace-title h1 { margin: 0; font-size: 24px; line-height: 30px; font-weight: 700; }
+.breadcrumb { color: var(--text-secondary); font-weight: 500; white-space: pre; }
+.toolbar { padding: 12px 16px; display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 160px; }
+.field label { font-weight: 600; line-height: 18px; }
+.field select, .field input { font: inherit; padding: 7px 10px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-card); color: var(--text-primary); }
+.field.wide { flex: 1; min-width: 280px; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stat { padding: 12px 16px; display: flex; flex-direction: column; gap: 2px; }
+.stat span { color: var(--text-secondary); font-weight: 600; line-height: 19px; }
+.stat strong { font-size: 25px; line-height: 29px; font-weight: 700; }
+.stat small { color: var(--text-secondary); font-weight: 500; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.kv dt { color: var(--text-secondary); font-weight: 500; }
+.kv dd { margin: 0; font-weight: 600; text-align: right; }
+.outcomes { display: flex; flex-wrap: wrap; gap: 6px; }
+.note { color: var(--text-secondary); font-weight: 500; }
+.trace { display: flex; flex-direction: column; gap: 12px; }
+.trace-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.mono { font-family: var(--mono); overflow-wrap: anywhere; }
+.list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row .name { flex: 1; min-width: 0; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ok { color: var(--success); font-weight: 600; }
+.bad { color: var(--warning); font-weight: 600; }
+.error { color: var(--danger); font-weight: 600; }
+@media (max-width: 1100px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .columns, .trace-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="app-header">
+  <div class="identity">
+    <div class="voice-mark"><img class="ico" src="/static/call/icons/wave.svg" width="24" height="24" alt=""></div>
+    <div><p class="product-name">GT Telecalling Agent</p><p class="product-sub">Live demo</p></div>
+  </div>
+  <div class="environment">
+    <nav class="nav" aria-label="Demo pages"><a href="/call">Call workspace</a><a href="/orders">Orders</a><a href="/reports" aria-current="page">Reports</a></nav>
+    <div class="badge"><img class="ico" src="/static/call/icons/flask.svg" width="15" height="15" alt="">Synthetic data</div>
+  </div>
+</header>
+
+<main class="workspace">
+  <div class="session-context">
+    <div class="workspace-title"><h1>Reports</h1><span class="phase" id="scope">All calls</span></div>
+    <p class="breadcrumb">Marico  /  Campaign metrics and call trace</p>
+  </div>
+
+  <form class="card toolbar" id="filters">
+    <div class="field"><label for="campaign">Campaign ID</label><input id="campaign" placeholder="All campaigns" autocomplete="off"></div>
+    <div class="field"><label for="segment">Segment</label><select id="segment"><option value="">All</option></select></div>
+    <div class="field"><label for="language">Language</label><select id="language"><option value="">All</option></select></div>
+    <div class="field"><label for="distributor">Distributor</label><select id="distributor"><option value="">All</option></select></div>
+    <button class="btn primary" type="submit">Apply</button>
+    <span class="note" id="updated" role="status"></span>
+  </form>
+
+  <section class="stats" aria-label="Headline metrics">
+    <div class="card stat"><span>Attempts</span><strong id="attempts">—</strong><small id="answered"></small></div>
+    <div class="card stat"><span>Conversion</span><strong id="conversion">—</strong><small id="converted"></small></div>
+    <div class="card stat"><span>Average order value</span><strong id="aov">—</strong><small id="value"></small></div>
+    <div class="card stat"><span>Cross-sell acceptance</span><strong id="crossSell">—</strong><small id="crossSellCounts"></small></div>
+  </section>
+
+  <section class="columns">
+    <div class="card panel">
+      <div class="card-title">Call quality</div>
+      <dl class="kv" id="quality"></dl>
+    </div>
+    <div class="card panel">
+      <div class="card-title">Outcomes</div>
+      <div class="outcomes" id="outcomes"></div>
+      <div class="divider"></div>
+      <div class="card-title" style="font-size:15px">Cost <span class="note" style="font-size:13px">(estimate)</span></div>
+      <dl class="kv" id="cost"></dl>
+    </div>
+  </section>
+
+  <section class="card panel trace" aria-labelledby="traceTitle">
+    <div class="card-title" id="traceTitle"><img class="ico" src="/static/call/icons/code.svg" width="18" height="18" alt="">Trace a call</div>
+    <form class="toolbar" id="traceForm" style="padding:0">
+      <div class="field wide"><label for="traceId">Any ID</label>
+        <input id="traceId" placeholder="Session, attempt, job, order, provider call or correlation ID" autocomplete="off"></div>
+      <button class="btn secondary" type="submit">Trace</button>
+    </form>
+    <div id="trace"><p class="note">Paste an ID from the call page, the orders page or a log line.</p></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const api = "/api/v1";
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const rupees = (v) => v == null ? "—" : "₹" + Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct = (v) => v == null ? "—" : `${(v * 100).toFixed(1)}%`;
+const IST = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", second: "2-digit" });
+const when = (iso) => iso ? `${IST.format(new Date(iso))} IST` : "—";
+async function json(res) { const body = await res.json().catch(() => ({})); if (!res.ok) throw new Error(body?.error?.message || res.statusText); return body; }
+
+async function loadFilterOptions() {
+  const retailers = await json(await fetch(`${api}/calls/retailers`));
+  const fill = (id, values) => { $(id).innerHTML = `<option value="">All</option>` + [...new Set(values)].sort().map((v) => `<option>${esc(v)}</option>`).join(""); };
+  fill("segment", retailers.map((r) => r.segment));
+  fill("language", retailers.map((r) => r.preferred_language));
+  // Distributor IDs are not in the picker list; the filter accepts any D### the user types.
+  $("distributor").outerHTML = `<input id="distributor" placeholder="e.g. D001" pattern="D\\d{3}" autocomplete="off">`;
+}
+
+function filters() {
+  const params = new URLSearchParams();
+  for (const [key, id] of [["campaign_id", "campaign"], ["segment", "segment"], ["language", "language"], ["distributor_id", "distributor"]]) {
+    const v = $(id).value.trim();
+    if (v) params.set(key, v);
+  }
+  return params;
+}
+
+async function loadMetrics(ev) {
+  if (ev) ev.preventDefault();
+  try {
+    const params = filters();
+    const m = await json(await fetch(`${api}/reports/metrics?${params}`));
+    $("scope").textContent = params.toString() ? "Filtered" : "All calls";
+    $("attempts").textContent = m.attempts;
+    $("answered").textContent = `${m.answered_calls} answered · ${pct(m.answer_rate)}`;
+    $("conversion").textContent = pct(m.conversion_rate);
+    $("converted").textContent = `${m.calls_with_order} of ${m.answered_calls} answered calls ordered`;
+    $("aov").textContent = rupees(m.average_order_value_inr);
+    $("value").textContent = `${m.orders} orders · ${rupees(m.order_value_inr)} in all`;
+    $("crossSell").textContent = pct(m.cross_sell_acceptance_rate);
+    $("crossSellCounts").textContent = `${m.cross_sell_accepted} of ${m.cross_sell_offered} offered`;
+    const secs = m.average_call_seconds;
+    $("quality").innerHTML = [
+      ["Average SKUs per order", m.average_skus_per_order ?? "—"],
+      ["Escalation rate", `${pct(m.escalation_rate)} (${m.escalated_calls})`],
+      ["Average call length", secs == null ? "—" : `${Math.floor(secs / 60)}m ${Math.round(secs % 60)}s`],
+      ["Retailer upset", `${pct(m.upset_rate)} (${m.upset_calls})`],
+      ["Upset right after a suggestion", `${pct(m.upset_after_suggestion_rate)} (${m.upset_after_suggestion_calls})`],
+      ["Submission failures", `${m.submission_failures} on ${m.calls_with_submission_failure} calls`],
+    ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+    $("outcomes").innerHTML = Object.entries(m.outcomes).sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `<span class="pill">${esc(k)} · ${v}</span>`).join("") || `<span class="note">No calls yet.</span>`;
+    $("cost").innerHTML = m.cost ? [
+      ["Total", rupees(m.cost.total_inr)], ["Per order", rupees(m.cost.per_order_inr)],
+      ["Call minutes", m.cost.call_minutes], ["Agent turns", m.cost.agent_turns],
+    ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")
+      : `<dt>Not configured</dt><dd class="note">Set COST_PER_CALL_MINUTE_INR and COST_PER_AGENT_TURN_INR</dd>`;
+    $("updated").textContent = `Updated ${new Intl.DateTimeFormat("en-IN", { timeStyle: "short" }).format(new Date())}`;
+  } catch (e) { $("updated").textContent = `Could not load metrics: ${e.message}`; }
+}
+
+function section(title, body) { return `<div class="card panel"><div class="card-title" style="font-size:15px">${esc(title)}</div>${body}</div>`; }
+const kv = (pairs) => `<dl class="kv">${pairs.map(([k, v]) => `<dt>${esc(k)}</dt><dd class="${/ID|Job|Attempt|Session/.test(k) ? "mono" : ""}">${esc(v ?? "—")}</dd>`).join("")}</dl>`;
+
+async function traceCall(ev) {
+  ev.preventDefault();
+  const id = $("traceId").value.trim();
+  if (!id) return;
+  $("trace").innerHTML = `<p class="note">Tracing…</p>`;
+  try {
+    const t = await json(await fetch(`${api}/reports/trace/${encodeURIComponent(id)}`));
+    const c = t.call, r = t.retailer || {}, conv = t.conversation;
+    const tools = t.tool_calls.map((x) => `<div class="row"><span class="note">t${x.turn_no}</span><span class="name">${esc(x.name)}</span>` +
+      `<span class="${x.code === "OK" ? "ok" : "bad"}">${esc(x.code)}</span><span class="note">${x.latency_ms} ms</span></div>`).join("") || `<p class="note">None</p>`;
+    const events = [
+      ...t.sentiment.map((s) => `turn ${s.turn_no}: sentiment ${s.previous_level} → ${s.level} (${s.source})`),
+      ...t.language_events.map((l) => `turn ${l.turn_no}: language ${l.from_language} → ${l.to_language} (${l.reason})`),
+      ...t.escalations.map((e) => `escalation: ${e}`),
+      ...t.callbacks.map((e) => `callback: ${e}`),
+      ...t.submission_problems.map((e) => `submission problem: ${e}`),
+    ];
+    const orders = t.orders.map((o) => `<div class="row"><a class="name" href="/orders?order=${encodeURIComponent(o.order_id)}">${esc(o.order_id)}</a>` +
+      `<span>${o.items.length} item${o.items.length === 1 ? "" : "s"}</span><strong>${rupees(o.order_value_inr)}</strong></div>`).join("") || `<p class="note">None</p>`;
+    const voice = t.voice_turns.length ? `${t.voice_turns.length} voice turns (${esc(t.voice_turns[0].transport)}), first audio median ` +
+      `${median(t.voice_turns.map((v) => v.first_audio_out_ms))} ms` : "No voice turns (text or not answered)";
+    $("trace").innerHTML = `<div class="trace-grid">` +
+      section("Call", kv([["Session ID", c.session_id], ["Attempt", c.attempt_id], ["Job", c.job_id], ["Campaign ID", c.campaign_id || (c.job_note || "operator call")],
+        ["Outcome", c.outcome || c.attempt_outcome], ["Started", when(c.session_started_at || c.attempt_started_at)], ["Ended", when(c.session_ended_at)],
+        ["Provider call ID", c.provider_call_id]])) +
+      section("Retailer and conversation", kv([["Retailer", `${r.display_name || c.retailer_id} (${c.retailer_id})`], ["Segment", r.segment], ["Language", r.preferred_language],
+        ["Distributor", r.distributor_id], ["Turns", conv?.turns], ["Upset", conv ? (conv.upset ? "yes" : "no") : "—"],
+        ["Suggestions", conv ? conv.suggestions.map((s) => `${s.kind} ${s.status}`).join(", ") || "none" : "—"]])) +
+      section("Orders", orders + `<div class="divider"></div><p class="note">${esc(voice)}</p>`) +
+      `</div>` +
+      section(`Backend tool calls (${t.tool_calls.length})`, `<div class="list">${tools}</div>`) +
+      section("Events", events.length ? `<div class="list">${events.map((e) => `<div>${esc(e)}</div>`).join("")}</div>` : `<p class="note">None</p>`) +
+      section("Correlation IDs", `<p class="mono">${esc(t.correlation_ids.join(", ") || "none")}</p>`);
+  } catch (e) { $("trace").innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+}
+
+function median(values) {
+  const v = values.filter((x) => x != null).sort((a, b) => a - b);
+  return v.length ? v[Math.floor(v.length / 2)] : "—";
+}
+
+$("filters").onsubmit = loadMetrics;
+$("traceForm").onsubmit = traceCall;
+const wanted = new URLSearchParams(location.search).get("trace");
+loadFilterOptions().catch(() => {}).finally(() => loadMetrics());
+if (wanted) { $("traceId").value = wanted; traceCall(new Event("submit")); }
+</script>
+</body>
+</html>

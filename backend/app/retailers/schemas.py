@@ -71,3 +71,16 @@ class RetailerListItem(BaseModel):
     segment: str
     outlet_type: str
     do_not_call: bool
+
+
+class RetailerFacts(BaseModel):
+    """What reports group and filter by (M14)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    retailer_id: str
+    display_name: str
+    city: str
+    segment: str
+    preferred_language: str
+    distributor_id: str

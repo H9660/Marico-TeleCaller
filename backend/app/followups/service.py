@@ -226,3 +226,36 @@ def has_escalation(session: Session, session_id: str, reason_code: str) -> bool:
         )
         is not None
     )
+
+
+# --- reporting (M14) ----------------------------------------------------------------------
+
+
+def escalations_by_call(session: Session, session_ids: set[str]) -> dict[str, list[str]]:
+    """Escalation reason codes per call, in one query."""
+    if not session_ids:
+        return {}
+    rows = session.execute(
+        select(Escalation.session_id, Escalation.reason_code)
+        .where(Escalation.session_id.in_(session_ids))
+        .order_by(Escalation.created_at)
+    ).all()
+    result: dict[str, list[str]] = {}
+    for call_id, reason in rows:
+        result.setdefault(call_id, []).append(reason)
+    return result
+
+
+def callbacks_by_call(session: Session, session_ids: set[str]) -> dict[str, list[str]]:
+    """Scheduled callback reasons per call, in one query."""
+    if not session_ids:
+        return {}
+    rows = session.execute(
+        select(Callback.session_id, Callback.reason).where(
+            Callback.session_id.in_(session_ids), Callback.status == "SCHEDULED"
+        )
+    ).all()
+    result: dict[str, list[str]] = {}
+    for call_id, reason in rows:
+        result.setdefault(call_id, []).append(reason)
+    return result

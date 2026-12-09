@@ -647,3 +647,40 @@ def retry_pending_submissions(
         result = submit_with_retries(session, clock, adapter, draft_id)
         results[draft_id] = result.status
     return results
+
+
+# --- reporting (M14) ----------------------------------------------------------------------
+
+
+def orders_by_call(session: Session, session_ids: set[str]) -> dict[str, list[OrderRecord]]:
+    """Orders placed on each call, in one query."""
+    if not session_ids:
+        return {}
+    rows = session.execute(
+        select(OrderDraft.call_session_id, Order.record)
+        .join(Order, Order.draft_id == OrderDraft.draft_id)
+        .where(OrderDraft.call_session_id.in_(session_ids))
+        .order_by(Order.submitted_at)
+    ).all()
+    result: dict[str, list[OrderRecord]] = {}
+    for call_id, record in rows:
+        result.setdefault(call_id, []).append(OrderRecord.model_validate(record))
+    return result
+
+
+def submission_problems_by_call(session: Session, session_ids: set[str]) -> dict[str, list[str]]:
+    """Failure codes of drafts that were confirmed but not placed (FAILED, or a submission
+    still pending), per call, in one query."""
+    if not session_ids:
+        return {}
+    rows = session.execute(
+        select(OrderDraft.call_session_id, OrderDraft.failure_code).where(
+            OrderDraft.call_session_id.in_(session_ids),
+            OrderDraft.failure_code.is_not(None),
+            OrderDraft.status.in_([DraftStatus.FAILED.value, DraftStatus.CONFIRMED.value]),
+        )
+    ).all()
+    result: dict[str, list[str]] = {}
+    for call_id, code in rows:
+        result.setdefault(call_id, []).append(code)
+    return result

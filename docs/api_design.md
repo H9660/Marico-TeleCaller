@@ -773,11 +773,41 @@ Request:
 }
 ```
 
-### GET `/campaigns/{campaign_id}/metrics`
+### GET `/campaigns/{campaign_id}/metrics` and GET `/reports/metrics` (M14)
 
-Returns campaign-level metrics such as attempted calls, answered calls,
-completed conversations, submitted orders, conversion rate, average
-order value, callback requests, escalations, and failures.
+`/reports/metrics` takes the filters `campaign_id`, `segment`, `language` (the retailer's
+preferred language) and `distributor_id` (`D###`). Without a campaign filter, operator test
+calls (browser and phone) are included. Rates are null when their denominator is 0.
+
+| Field | Definition |
+|---|---|
+| `attempts` | call attempts in scope |
+| `answered_calls`, `answer_rate` | attempts that opened a conversation the phone network did not end as `UNANSWERED`, `FAILED_TO_CONNECT` or `OUTCOME_UNKNOWN` |
+| `orders`, `calls_with_order`, `conversion_rate` | orders placed on answered calls; answered calls with at least one order |
+| `order_value_inr`, `average_order_value_inr` | sum and mean of order values (billing price) |
+| `average_skus_per_order` | mean order lines per order |
+| `cross_sell_offered`, `cross_sell_accepted`, `cross_sell_acceptance_rate` | suggestions of kind `CROSS_SELL` or `UPSELL`, and how many were accepted |
+| `escalated_calls`, `escalation_rate` | answered calls with at least one escalation |
+| `average_call_seconds` | session start to end, answered and ended calls |
+| `submission_failures`, `calls_with_submission_failure` | confirmed drafts that failed or are still pending submission |
+| `upset_calls`, `upset_rate` | the retailer was irritated, angry or abusive at some point |
+| `upset_after_suggestion_calls`, `upset_after_suggestion_rate` | upset while a suggestion was on the table (FR-19) |
+| `outcomes` | count of call outcomes |
+| `cost` | `null` unless `COST_PER_CALL_MINUTE_INR` and/or `COST_PER_AGENT_TURN_INR` are set; then call minutes x rate + agent turns x rate, total and per order, with `"estimate": true` |
+
+### GET `/reports/trace/{any_id}` (M14, NFR-38)
+
+One call end to end, from any of its IDs: session, attempt, job, provider call (Twilio or
+Exotel), order or correlation ID. The response contains:
+- the call record (job, attempt, session, outcome, times);
+- the campaign and the retailer's facts;
+- the conversation's turns, upset flag and suggestions;
+- tool calls, with result codes, latencies and correlation IDs;
+- sentiment and language events, escalations and callbacks;
+- orders, failed or pending submissions, and voice turn timings.
+
+There are no words the retailer said, only codes and categories. An unknown ID returns
+`CALL_NOT_FOUND` (404). The `/reports` page shows both.
 
 ## 12. Standard error format
 

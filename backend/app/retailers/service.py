@@ -13,6 +13,7 @@ from app.retailers.models import PurchaseHistory, Retailer, RetailerPreference
 from app.retailers.schemas import (
     PurchaseSummary,
     RetailerContext,
+    RetailerFacts,
     RetailerListItem,
     RetailerPreferences,
     RetailerProfile,
@@ -142,3 +143,21 @@ def set_do_not_call(session: Session, retailer_id: str) -> None:
         raise _not_found(retailer_id)
     pref.do_not_call = True
     session.flush()
+
+
+def retailer_facts(session: Session, retailer_ids: set[str]) -> dict[str, RetailerFacts]:
+    """Segment, language and distributor for many retailers in one query (reports, M14)."""
+    if not retailer_ids:
+        return {}
+    rows = session.scalars(select(Retailer).where(Retailer.retailer_id.in_(retailer_ids)))
+    return {
+        r.retailer_id: RetailerFacts(
+            retailer_id=r.retailer_id,
+            display_name=r.retailer_name,
+            city=r.city,
+            segment=r.retailer_segment,
+            preferred_language=r.preferred_language,
+            distributor_id=r.distributor_id,
+        )
+        for r in rows
+    }

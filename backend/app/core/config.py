@@ -16,6 +16,17 @@ class Settings(BaseSettings):
 
     app_env: str = Field(default="local", description="local | test | demo | production")
     log_level: str = "INFO"
+    # Cost estimates for reports (M14), in INR, labelled as estimates. Unset: no cost is shown.
+    # Per minute of connected call (telephony + speech), and per agent turn (model tokens).
+    cost_per_call_minute_inr: float | None = Field(default=None, ge=0)
+    cost_per_agent_turn_inr: float | None = Field(default=None, ge=0)
+
+    @field_validator("cost_per_call_minute_inr", "cost_per_agent_turn_inr", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value):
+        # Docker Compose passes an unset rate as an empty string.
+        return None if isinstance(value, str) and not value.strip() else value
+
     # Orders whose submission went unanswered are retried with their own key this often
     # (M12); 0 turns the background retry off (tests use the endpoint instead).
     submission_retry_seconds: float = Field(default=60.0, ge=0)

@@ -18,7 +18,7 @@ from sqlalchemy import Engine
 from app.agent.language_classifier import LLMLanguageClassifier
 from app.agent.llm import LLM
 from app.agent.providers.factory import build_llm
-from app.api import calls, conversations, health, orders, telephony
+from app.api import calls, conversations, health, orders, reports, telephony
 from app.api.orders import retry_pending_submissions_once
 from app.core.clock import Clock, SystemClock
 from app.core.config import Settings, get_settings
@@ -117,6 +117,7 @@ def create_app(
     app.include_router(conversations.router, prefix=API_PREFIX)
     app.include_router(calls.router, prefix=API_PREFIX)
     app.include_router(orders.router, prefix=API_PREFIX)
+    app.include_router(reports.router, prefix=API_PREFIX)
     app.include_router(telephony.api, prefix=API_PREFIX)
     app.include_router(telephony.exotel_routes)
     app.include_router(telephony.twilio_routes)
@@ -130,6 +131,11 @@ def create_app(
     def call_page() -> FileResponse:
         """The demo: pick a retailer, start a voice or text call, watch the backend state."""
         return FileResponse(STATIC_DIR / "call.html")
+
+    @app.get("/reports", include_in_schema=False)
+    def reports_page() -> FileResponse:
+        """Campaign metrics with filters, and the trace of one call (M14)."""
+        return FileResponse(STATIC_DIR / "reports.html")
 
     @app.get("/orders", include_in_schema=False)
     def orders_page() -> FileResponse:

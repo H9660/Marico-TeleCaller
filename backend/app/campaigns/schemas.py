@@ -106,3 +106,26 @@ class TickReport(BaseModel):
     requeued: int = 0
     unknown: int = 0
     details: dict[str, Any] = Field(default_factory=dict)
+
+
+class CallRecord(BaseModel):
+    """One call attempt and its conversation, if it connected (reporting, M14)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    attempt_id: str
+    job_id: str
+    job_note: str | None  # e.g. BROWSER_CALL, PHONE_CALL for an operator's test call
+    campaign_id: str | None
+    retailer_id: str
+    attempt_no: int
+    counts_toward_cap: bool
+    attempt_outcome: str | None
+    attempt_started_at: datetime
+    session_id: str | None = None
+    session_status: str | None = None
+    outcome: str | None = None
+    order_id: str | None = None
+    provider_call_id: str | None = None
+    session_started_at: datetime | None = None
+    session_ended_at: datetime | None = None

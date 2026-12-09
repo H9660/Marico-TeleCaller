@@ -8,7 +8,7 @@ from collections import Counter
 from datetime import datetime, time
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.campaigns.config import CampaignSettings
@@ -21,6 +21,7 @@ from app.campaigns.models import CallAttempt, CallJob, CallSession, Campaign
 from app.campaigns.schemas import (
     AGENT_OUTCOMES,
     CallOutcome,
+    CallRecord,
     CampaignStatus,
     CampaignView,
     JobStatus,
@@ -432,3 +433,57 @@ def end_unanswered(session: Session, clock: Clock, session_id: str, outcome: Cal
     attempt.outcome, attempt.finished_at = outcome.value, now
     session.flush()
     return True
+
+
+# --- reporting (M14): read-only views of attempts and sessions ----------------------------
+
+
+def _call_query():
+    return (
+        select(CallAttempt, CallJob.note, CallSession)
+        .join(CallJob, CallJob.job_id == CallAttempt.job_id)
+        .outerjoin(CallSession, CallSession.attempt_id == CallAttempt.attempt_id)
+    )
+
+
+def _record(attempt: CallAttempt, note: str | None, call: CallSession | None) -> CallRecord:
+    return CallRecord(
+        attempt_id=attempt.attempt_id,
+        job_id=attempt.job_id,
+        job_note=note,
+        campaign_id=attempt.campaign_id,
+        retailer_id=attempt.retailer_id,
+        attempt_no=attempt.attempt_no,
+        counts_toward_cap=attempt.counts_toward_cap,
+        attempt_outcome=attempt.outcome,
+        attempt_started_at=attempt.started_at,
+        session_id=call.session_id if call else None,
+        session_status=call.status if call else None,
+        outcome=call.outcome if call else None,
+        order_id=call.order_id if call else None,
+        provider_call_id=call.provider_call_id if call else None,
+        session_started_at=call.created_at if call else None,
+        session_ended_at=call.ended_at if call else None,
+    )
+
+
+def call_records(session: Session, *, campaign_id: str | None = None) -> list[CallRecord]:
+    """Every call attempt with its session, oldest first; one campaign's if given. One query."""
+    query = _call_query().order_by(CallAttempt.started_at, CallAttempt.attempt_id)
+    if campaign_id is not None:
+        query = query.where(CallAttempt.campaign_id == campaign_id)
+    return [_record(a, note, c) for a, note, c in session.execute(query).all()]
+
+
+def find_call(session: Session, any_id: str) -> CallRecord | None:
+    """The call a session, attempt, job or provider call ID belongs to (trace, M14)."""
+    query = _call_query().where(
+        or_(
+            CallSession.session_id == any_id,
+            CallAttempt.attempt_id == any_id,
+            CallAttempt.job_id == any_id,
+            CallSession.provider_call_id == any_id,
+        )
+    )
+    row = session.execute(query.limit(1)).first()
+    return _record(*row) if row else None

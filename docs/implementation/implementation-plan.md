@@ -830,6 +830,27 @@ Where it stands:
 - Metrics on a seeded set of scenario runs match hand-computed values.
 - One call is fully traceable from a single ID.
 
+**Built (2026-12-10, branch `feat/m14-reporting`, stacked on M13):**
+- **`reporting` module:** reads only through other modules' services (no cross-module table
+  reads). New read-only views:
+  - `campaigns.call_records` / `find_call`;
+  - `retailers.retailer_facts`;
+  - `orders.orders_by_call` / `submission_problems_by_call`;
+  - `followups.escalations_by_call` / `callbacks_by_call`;
+  - `agent/service.py` (call facts, tool calls, sentiment, correlation lookup);
+  - `voice/service.py` (turn timings).
+- **Endpoints:** `GET /reports/metrics`, `GET /campaigns/{id}/metrics`,
+  `GET /reports/trace/{any_id}`, and a `/reports` page.
+- **Cost:** `COST_PER_CALL_MINUTE_INR` and `COST_PER_AGENT_TURN_INR`, labelled as an estimate.
+  Token counts are not recorded, so per-turn is the model-cost proxy.
+
+**Acceptance:**
+- **Met:** metrics on a seeded set of calls match hand-computed values, and filters, cost and
+  the empty case are tested (`tests/reporting`).
+- **Met:** one call is fully traceable from a single ID: session, attempt, job, order or
+  correlation ID.
+- **Met:** the number of queries for metrics does not grow with the number of calls.
+
 ### M15 — Submission deliverables and demo (M)
 
 **Scope:** documents B–E from the challenge:
