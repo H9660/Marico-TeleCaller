@@ -700,6 +700,47 @@ the order. Shared styles moved to `static/call/theme.css`.
 - The "Saffola oil 5…" then hang-up case leaves 0 orders and 0 confirmed drafts.
 - After any injected failure, the invariants from M9 still hold.
 
+**Built (2026-12-10, branch `feat/m12-reliability`, stacked on `feat/m11-voice`):**
+1. **Disconnect** (`orchestrator.end_on_disconnect`). Applies to a dropped voice call, the text
+   Hang up (`POST /conversations/{id}/hangup`), or a call the backend closes:
+   - a draft still open is cancelled (reason `DISCONNECTED`);
+   - the outcome is `ORDER_SUBMITTED` if an order was placed, else `DISCONNECTED`;
+   - idempotent. A turn already running finishes first.
+2. **Unknown submission outcome** (ADR-005 amendment):
+   - three attempts with the same backend-made key;
+   - then `SUBMISSION_PENDING`: the order is locked, never claimed to the retailer, escalated
+     as `ORDER_SUBMISSION_PENDING`, and retried in the background or via
+     `POST /orders/retry-pending`;
+   - the mock order system is idempotent by key and can lose its answers.
+3. **Model failures:** a transient provider error (429, 5xx) is retried once; a timeout is not.
+   After 3 consecutive fallback turns, greeting included, the call is escalated
+   (`PROVIDER_FAILURE`), closed with a goodbye in the call's language and settled as a
+   disconnect (outcome `ESCALATED`).
+4. **Speech providers:**
+   - the voice is reopened once, and an unspoken reply is recorded as not heard (ADR-013);
+   - the recogniser is reopened up to twice, and the call then ends as a disconnect rather than
+     stay deaf;
+   - the gateway ends the call whenever the agent ended it, even if its goodbye was lost.
+5. **Retryable:** failed tool results carry `retryable`, and the prompt says not to repeat a
+   non-retryable call.
+6. **Dedupe:** a duplicate final transcript (same text, no new speech) is dropped.
+
+**Acceptance:**
+- **Fault injection:** fake adapters time out, lose answers, reject, fail to open and drop, in
+  `tests/orders/test_reliability.py`, `tests/agent/test_reliability.py`, the M12 section of
+  `tests/voice/test_gateway.py` and `tests/orders/test_orders_api.py`.
+- **"Saffola oil 5…" then hang-up:** 0 orders, 0 confirmations, 0 confirmed drafts.
+- **Invariants:** the M9 scenario invariants are checked after each injected failure.
+
+**Deviations, flagged:**
+- **Webhook dedupe** moves to M13. No webhook exists yet; M12 dedupes the one duplicate source
+  that exists today (speech-recognition finals).
+- **A confirmed draft on disconnect** is kept and submitted, not cancelled. ADR-004 has no
+  CONFIRMED → CANCELLED edge, and the retailer said yes to that version. A person is alerted
+  each time. The owner may prefer cancel-and-call-back.
+- **Fallback threshold** is 3, not 2. Two fallback replies in a row (e.g. greeting and first
+  answer) are still tolerated, and the existing M8 test of that case is unchanged.
+
 ### M13 — Exotel WebSocket transport and call control (M, may be a stretch for the demo) — ADR-014, §5.1
 
 **Scope:** implemented strictly per the M0/S3 contract note.

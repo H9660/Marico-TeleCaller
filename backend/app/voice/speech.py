@@ -124,15 +124,32 @@ class FakeSTTStream:
         self.closed = True
         await self._events.put(None)
 
+    # --- fault injection for tests (M12) ---
+    def drop(self) -> None:
+        """The provider closes the stream mid-call."""
+        self._events.put_nowait(None)
+
+    def inject(self, event: STTEvent) -> None:
+        """An event the provider sends unprompted, e.g. a duplicate final transcript."""
+        self._events.put_nowait(event)
+
 
 class FakeSTT:
-    def __init__(self, transcripts: list[str], **options) -> None:
-        self._transcripts = transcripts
+    """`fail_reopens`: how many opens after the first fail (M12 fault injection). A reopened
+    stream carries on with the transcripts not yet used."""
+
+    def __init__(self, transcripts: list[str], *, fail_reopens: int = 0, **options) -> None:
+        self._transcripts = list(transcripts)
         self._options = options
+        self._fail_reopens = fail_reopens
         self.streams: list[FakeSTTStream] = []
 
     async def open(self, language: str) -> FakeSTTStream:
-        stream = FakeSTTStream(self._transcripts, **self._options)
+        if self.streams and self._fail_reopens:
+            self._fail_reopens -= 1
+            raise ConnectionError("speech recogniser unavailable")
+        stream = FakeSTTStream([], **self._options)
+        stream._transcripts = self._transcripts  # shared: a reopened stream carries on
         stream.languages.append(language)
         self.streams.append(stream)
         return stream
@@ -210,11 +227,19 @@ class FakeTTSStream:
 
 
 class FakeTTS:
-    def __init__(self, **options) -> None:
+    """`fail_opens`: how many opens fail before one succeeds (M12 fault injection)."""
+
+    def __init__(self, *, fail_opens: int = 0, **options) -> None:
         self._options = options
+        self.fail_opens = fail_opens
+        self.failed_opens = 0
         self.streams: list[FakeTTSStream] = []
 
     async def open(self, language: str, sample_rate: int) -> FakeTTSStream:
+        if self.fail_opens:
+            self.fail_opens -= 1
+            self.failed_opens += 1
+            raise ConnectionError("speech service unavailable")
         stream = FakeTTSStream(language, sample_rate, **self._options)
         self.streams.append(stream)
         return stream

@@ -579,6 +579,11 @@ names, prices and line values, the confirmation and the call session. Query para
 `retailer_id` (workbook ID, e.g. `R002`) and `limit` (1 to 500, default 200).
 `GET /orders/{order_id}` returns one record, or `ORDER_NOT_FOUND` (404).
 
+`POST /orders/retry-pending` (M12) retries now the confirmed orders whose submission went
+unanswered, each with its own idempotency key. It returns `{"results": {draft_id: status}}`,
+where status is `SUBMITTED`, `FAILED` (a business failure) or `PENDING` (still no answer). The
+app also runs this in the background every `SUBMISSION_RETRY_SECONDS`.
+
 ## 10. Callback and escalation APIs
 
 ### POST `/callbacks`
@@ -790,6 +795,16 @@ submit). `end_call` fills in the order ID itself; the model need not pass it.
 - `POST /api/v1/conversations/{session_id}/turns` with `{"utterance": "..."}`: one turn. Returns
   the reply, the order draft, any submitted order, the sentiment level, the tool calls made and
   `language`: the workbook name of the language the reply is in and the next turn expects (M10).
+- `POST /api/v1/conversations/{session_id}/hangup` (M12): the operator hung up a text call. Like
+  a dropped voice call:
+  - an order still being built is cancelled (reason `DISCONNECTED`);
+  - a confirmed one is kept for submission;
+  - the outcome is recorded (`ORDER_SUBMITTED` if an order was placed, else `DISCONNECTED`).
+
+  Returns `{"session_id", "outcome"}`; `outcome` is null if the call had already ended.
+- **Tool results (M12):** a failed tool result carries `retryable`, so the model can tell a
+  transient failure from a business one. `submit_order` can report `status: "PENDING"`
+  (ADR-005 amendment).
 - `GET /api/v1/conversations/{session_id}/state`: live order, sentiment, recent tool calls and the
   language state (`preferred`, `current`, `previous`, `detected`, `confidence`, `awaiting_choice`).
   Since M11 it also returns `retailer_id`, `outcome`, `order_id`, the last 40 `turns`

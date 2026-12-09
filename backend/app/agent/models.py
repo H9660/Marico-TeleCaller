@@ -35,6 +35,8 @@ class Conversation(Base):
     last_submit_status: Mapped[str | None] = mapped_column(String(16))
     consecutive_tool_failures: Mapped[int] = mapped_column(Integer, default=0)
     consecutive_clarifications: Mapped[int] = mapped_column(Integer, default=0)
+    # Consecutive turns answered with the controlled fallback (M12, NFR-44).
+    fallback_streak: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     turn_count: Mapped[int] = mapped_column(Integer, default=0)
     # PENDING until the person confirms they are the retailer; DENIED if they say they are not.
     # History needs CONFIRMED; after DENIED, history and sales tools are refused (plan A-5).

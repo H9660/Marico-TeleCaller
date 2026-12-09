@@ -206,6 +206,25 @@ safely.
 **Negative** - Requires idempotency storage and clear handling of
 unknown submission outcomes.
 
+**Amendment (2026-12-10, M12): unknown submission outcomes.** A timeout from the order system
+means the order may or may not have reached it.
+- **Retry with the same key.** The backend retries with the same key (three attempts in all).
+  The key is derived from the draft and its version, never chosen by the model.
+- **Pending submission.** If no attempt is answered, the draft stays CONFIRMED and is marked
+  `SUBMISSION_PENDING`:
+  - it cannot change until it is settled;
+  - the retailer is told it will be confirmed shortly, never that it is placed;
+  - a person is alerted (escalation `ORDER_SUBMISSION_PENDING`);
+  - the app retries it in the background with the same key (`SUBMISSION_RETRY_SECONDS`,
+    default 60 s, or `POST /api/v1/orders/retry-pending`).
+- **Dropped call after a yes.** A call that drops after a confirmed yes but before submission
+  is treated the same way: the retailer confirmed that exact version.
+- **Not retried.** Business failures (stock gone, rejection) are never retried.
+
+This relies on one requirement of the real order system, to be confirmed in its contract note
+(plan D-3): an order sent again with the same key is not placed twice, and the first answer is
+returned. The mock order system behaves this way.
+
 ------------------------------------------------------------------------
 
 ## ADR-006: Keep recommendation logic deterministic in the initial prototype

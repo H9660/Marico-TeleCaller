@@ -48,6 +48,8 @@ HEARD_TOLERANCE_S = 0.05  # a sentence counts as heard if at most this much was 
 # When the agent ends the call, the connection stays open this long after the goodbye has been
 # sent, so the audio still buffered on the retailer's side plays out instead of being cut off.
 END_TAIL_S = 1.0
+STT_REOPENS = 2  # a speech recogniser stream that drops is reopened this often per call (M12)
+TTS_OPEN_ATTEMPTS = 2  # opening a speech stream for a reply is tried this often (M12)
 
 # --- the conversation the gateway serves --------------------------------------------------
 
@@ -71,6 +73,8 @@ class ConversationPort(Protocol):
     async def respond(self, utterance: str, transcript: Transcript) -> AgentReply: ...
 
     async def interrupted(self, turn_no: int, heard_text: str) -> None: ...
+
+    async def disconnected(self) -> None: ...
 
 
 @dataclass
@@ -181,6 +185,10 @@ class VoiceSession:
         self.timings: list[TurnTiming] = []
         self.speech_starts: list[float] = []  # when the recogniser heard speech begin
         self._closing: set[asyncio.Task] = set()
+        self._stopping = False  # the call is closing: a recogniser that ends is not reopened
+        self._failed = asyncio.Event()  # the recogniser could not be reopened: end the call
+        self._last_final: str | None = None  # duplicate final transcripts are dropped (M12)
+        self._speech_since_final = True
 
     # --- lifecycle ---
     async def run(self) -> None:
@@ -190,15 +198,22 @@ class VoiceSession:
         events = asyncio.create_task(self._pump_stt())
         self._start_reply(self.conversation.open, opening=True, started=self._clock())
         ended = asyncio.create_task(self._ended.wait())
-        await asyncio.wait({audio, ended}, return_when=asyncio.FIRST_COMPLETED)
+        failed = asyncio.create_task(self._failed.wait())
+        await asyncio.wait({audio, ended, failed}, return_when=asyncio.FIRST_COMPLETED)
         if self._ended.is_set() and not audio.done():  # the agent ended it: let the goodbye land
             await asyncio.wait({audio}, timeout=self._end_tail_s)
         await self._interrupt(self._clock(), clear=False)  # stop speaking on hang-up
-        for task in (audio, ended):
+        for task in (audio, ended, failed):
             task.cancel()
         if self._reply is not None:  # let a running turn finish: its state is committed
             with contextlib.suppress(Exception):
                 await self._reply
+        if not self._ended.is_set():  # the line dropped or the retailer hung up (M12)
+            try:
+                await self.conversation.disconnected()
+            except Exception:
+                log.exception("voice_disconnect_record_failed")
+        self._stopping = True
         await self._stream.close()
         if self._closing:
             await asyncio.wait(self._closing, timeout=2)
@@ -209,35 +224,71 @@ class VoiceSession:
 
     # --- audio in ---
     async def _pump_audio(self) -> None:
-        stream = self._stream
-        frame = 2 * stream.sample_rate * self._frame_ms // 1000
+        rate = self._stream.sample_rate
+        frame = 2 * rate * self._frame_ms // 1000
         buffer = b""
         async for event in self.transport.events():
             if isinstance(event, Hangup):
                 break
             if isinstance(event, AudioIn):
-                buffer += resample(event.pcm, self.transport.input_rate, stream.sample_rate)
+                buffer += resample(event.pcm, self.transport.input_rate, rate)
                 while len(buffer) >= frame:
-                    await stream.send(buffer[:frame])
+                    await self._stream.send(buffer[:frame])  # the current stream, if reopened
                     buffer = buffer[frame:]
 
     async def _pump_stt(self) -> None:
-        async for event in self._stream.events():
-            if isinstance(event, SpeechStarted):
-                self.speech_starts.append(event.at)
-                await self._interrupt(event.at)
-            elif isinstance(event, SpeechEnded):
-                self._speech_ended_at = event.at
-            elif isinstance(event, Transcript) and event.final and event.text.strip():
-                started = self._speech_ended_at or event.at
-                timing = TurnTiming(stt_final_ms=_ms(event.at - started))
-                self._speech_ended_at = None
-                self._start_reply(
-                    lambda e=event: self.conversation.respond(e.text.strip(), e),
-                    started=started,
-                    timing=timing,
-                    asked_at=event.at,
-                )
+        reopens = 0
+        while True:
+            try:
+                async for event in self._stream.events():
+                    await self._on_stt_event(event)
+            except Exception:
+                log.exception("voice_stt_stream_failed")
+            if self._stopping:
+                return
+            # The recogniser stopped while the call is live: reopen it, or end the call rather
+            # than leave the retailer talking to a deaf line (M12).
+            if reopens >= STT_REOPENS or not await self._reopen_stt():
+                log.error("voice_stt_unavailable", extra={"reopens": reopens})
+                self._failed.set()
+                return
+            reopens += 1
+
+    async def _reopen_stt(self) -> bool:
+        old = self._stream
+        try:
+            self._stream = await self.stt.open(self.language)
+        except Exception:
+            log.exception("voice_stt_reopen_failed")
+            return False
+        with contextlib.suppress(Exception):
+            await old.close()
+        log.warning("voice_stt_reopened")
+        return True
+
+    async def _on_stt_event(self, event) -> None:
+        if isinstance(event, SpeechStarted):
+            self.speech_starts.append(event.at)
+            self._speech_since_final = True
+            await self._interrupt(event.at)
+        elif isinstance(event, SpeechEnded):
+            self._speech_ended_at = event.at
+        elif isinstance(event, Transcript) and event.final and event.text.strip():
+            text = event.text.strip()
+            # A recogniser may send the same final twice; a real repeat follows new speech.
+            if text == self._last_final and not self._speech_since_final:
+                log.warning("voice_duplicate_final_dropped")
+                return
+            self._last_final, self._speech_since_final = text, False
+            started = self._speech_ended_at or event.at
+            timing = TurnTiming(stt_final_ms=_ms(event.at - started))
+            self._speech_ended_at = None
+            self._start_reply(
+                lambda e=event, t=text: self.conversation.respond(t, e),
+                started=started,
+                timing=timing,
+                asked_at=event.at,
+            )
 
     # --- replies ---
     def _start_reply(
@@ -294,7 +345,7 @@ class VoiceSession:
             result = self._on_timing(timing)
             if asyncio.iscoroutine(result):
                 await result
-        if reply.ended and not speaking.interrupted:
+        if reply.ended:  # the conversation is over in the backend, heard in full or not
             self._ended.set()
 
     async def _speak(self, reply: AgentReply, speaking: _Speaking, asked_at: float) -> None:
@@ -306,13 +357,20 @@ class VoiceSession:
             now = self._clock()
             if receiver is None:
                 timing.reply_first_ms = _ms(now - asked_at)
-                speaking.tts = await self.tts.open(reply.language, self.transport.output_rate)
+                speaking.tts = await self._open_tts(reply.language)
                 speaking.played_from = self.transport.played_seconds()
+                if speaking.tts is None:  # no voice: nothing of this reply is heard (M12)
+                    self._lose_reply(speaking)
+                    continue
                 receiver = asyncio.create_task(self._receive(speaking, now))
             speaking.sentences.append(sentence)
             speaking.caught_up.clear()
             self.state = "SPEAKING"
-            await speaking.tts.speak(sentence)
+            try:
+                await speaking.tts.speak(sentence)
+            except Exception:
+                log.exception("voice_tts_speak_failed")
+                self._lose_reply(speaking)
         if receiver is None:
             return
         await speaking.caught_up.wait()  # every sentence's audio is out (or interrupted)
@@ -330,8 +388,36 @@ class VoiceSession:
                 break
             await asyncio.sleep(0.02)
 
+    async def _open_tts(self, language: str) -> TTSStream | None:
+        for attempt in range(1, TTS_OPEN_ATTEMPTS + 1):
+            try:
+                return await self.tts.open(language, self.transport.output_rate)
+            except Exception:
+                log.exception("voice_tts_open_failed", extra={"attempt": attempt})
+        return None
+
+    def _lose_reply(self, speaking: _Speaking) -> None:
+        """The voice failed mid-reply: what was not played counts as not heard (ADR-013), so a
+        read-back the retailer never heard cannot be confirmed."""
+        if speaking.interrupted:
+            return
+        speaking.interrupted = True
+        played = 0.0
+        if speaking.played_from is not None:
+            played = self.transport.played_seconds() - speaking.played_from
+        speaking.played_at_interrupt = played
+        speaking.caught_up.set()
+
     async def _receive(self, speaking: _Speaking, first_sent_at: float) -> None:
         """Moves TTS audio to the transport and notes each sentence's audio length."""
+        try:
+            await self._receive_audio(speaking, first_sent_at)
+        except Exception:
+            log.exception("voice_tts_stream_failed")
+            self._lose_reply(speaking)
+        speaking.caught_up.set()  # the stream ended: nothing more will come
+
+    async def _receive_audio(self, speaking: _Speaking, first_sent_at: float) -> None:
         timing = speaking.timing
         tts = speaking.tts
         async for event in tts.events():
@@ -351,7 +437,6 @@ class VoiceSession:
                 speaking.pending_s = 0.0
                 if len(speaking.audio_s) >= len(speaking.sentences):
                     speaking.caught_up.set()
-        speaking.caught_up.set()  # the stream ended: nothing more will come
 
     # --- barge-in ---
     async def _interrupt(self, at: float, *, clear: bool = True) -> None:

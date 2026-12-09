@@ -35,6 +35,9 @@ ESCALATION_REASONS = frozenset(
         "ABUSIVE_LANGUAGE",
         "REPEATED_CLARIFICATION_FAILURE",
         "TOOL_FAILURE",
+        # Raised by the backend only, never by the model's escalate_to_human (M12):
+        "ORDER_SUBMISSION_PENDING",  # the order system never answered a confirmed order
+        "PROVIDER_FAILURE",  # the model kept failing; the call was closed politely
     }
 )
 MAX_NOTE_LENGTH = 500

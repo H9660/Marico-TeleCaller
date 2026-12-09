@@ -792,7 +792,15 @@ function resetCall() { cleanup(); ui = "idle"; sessionId = null; last = null; st
 
 $("voice").onclick = () => startVoice();
 $("text").onclick = () => startText();
-$("hangup").onclick = () => { detail = "Hung up"; finish("ended"); };
+$("hangup").onclick = async () => {
+  detail = "Hung up";
+  // A voice call settles itself when the connection closes; a text call is told explicitly,
+  // so an order still being built is cancelled and the outcome recorded (M12).
+  if (ui === "text" && sessionId) {
+    await fetch(`${api}/conversations/${encodeURIComponent(sessionId)}/hangup`, { method: "POST" }).catch(() => {});
+  }
+  finish("ended");
+};
 $("again").onclick = () => { resetCall(); render(); };
 $("composer").onsubmit = sendTurn;
 render();

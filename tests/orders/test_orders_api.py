@@ -81,3 +81,65 @@ def test_orders_api_refuses_bad_input_and_unknown_orders(test_settings, db_engin
         assert missing.status_code == 404
         assert missing.json()["error"]["code"] == "ORDER_NOT_FOUND"
         assert client.get("/static/call/theme.css").status_code == 200
+
+
+def test_hanging_up_a_text_call_settles_it_once(test_settings, db_engine, committed):
+    """M12: the operator's Hang up on a text call is a disconnect: the order being built is
+    cancelled and the outcome recorded; a second hang-up changes nothing."""
+    llm = FakeLLM(
+        [
+            Reply("Namaste."),
+            _call("update_order_draft", sku_id="P001", quantity=10, selling_unit="piece"),
+            Reply("Ji, das piece."),
+        ]
+    )
+    with TestClient(_app(test_settings, db_engine, llm)) as client:
+        session_id = client.post("/api/v1/calls/browser", json={"retailer_id": "R002"}).json()[
+            "session_id"
+        ]
+        client.post(f"/api/v1/conversations/{session_id}/open")
+        client.post(
+            f"/api/v1/conversations/{session_id}/turns",
+            json={"utterance": "Haan ji, Parachute ke das"},
+        )
+        first = client.post(f"/api/v1/conversations/{session_id}/hangup").json()
+        again = client.post(f"/api/v1/conversations/{session_id}/hangup").json()
+        state = client.get(f"/api/v1/conversations/{session_id}/state").json()
+
+    assert first["outcome"] == "DISCONNECTED" and again["outcome"] is None
+    assert state["ended"] and state["outcome"] == "DISCONNECTED"
+    assert state["draft"]["status"] == "CANCELLED"  # nothing was placed
+    assert state["items"] and state["order_submitted"] is False
+
+
+def test_pending_submissions_are_retried_by_the_operator_endpoint(
+    test_settings, db_engine, committed
+):
+    from app.orders.adapters import MockOrderAdapter, OMSUnavailable
+    from app.orders.service import SUBMIT_ATTEMPTS
+
+    adapter = MockOrderAdapter()
+    adapter.fail_next = [OMSUnavailable("timeout")] * SUBMIT_ATTEMPTS
+    app = create_app(
+        test_settings,
+        clock=at(18),
+        engine=db_engine,
+        llm=_llm_for([("P001", 10)]),
+        order_adapter=adapter,
+        turn_timeout_seconds=5.0,
+    )
+    with TestClient(app) as client:
+        session_id = client.post("/api/v1/calls/browser", json={"retailer_id": "R002"}).json()[
+            "session_id"
+        ]
+        turns = f"/api/v1/conversations/{session_id}/turns"
+        client.post(f"/api/v1/conversations/{session_id}/open")
+        client.post(turns, json={"utterance": "Haan ji, order likhiye"})
+        done = client.post(turns, json={"utterance": "haan, confirm kar do"}).json()
+        assert done["submitted_order"] is None and client.get("/api/v1/orders").json() == []
+
+        retried = client.post("/api/v1/orders/retry-pending").json()["results"]
+        assert list(retried.values()) == ["SUBMITTED"]
+        placed = client.get("/api/v1/orders").json()
+        assert len(placed) == 1 and placed[0]["call_session_id"] == session_id
+        assert client.post("/api/v1/orders/retry-pending").json() == {"results": {}}

@@ -52,6 +52,8 @@ LLMStep = ToolCalls | Reply
 class LLMError(Exception):
     """The model could not produce a step (provider error, malformed output)."""
 
+    retryable: bool = False  # a transient provider failure (429, 5xx): worth one retry (M12)
+
 
 class LLMTimeout(LLMError):
     pass

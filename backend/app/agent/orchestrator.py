@@ -50,6 +50,7 @@ from app.agent.sentiment import (
 )
 from app.agent.tools import ToolContext, ToolResult, execute, pause_suggestions, tool_specs
 from app.campaigns import service as campaigns
+from app.campaigns.schemas import CallOutcome
 from app.catalogue import service as catalogue
 from app.core.clock import Clock
 from app.core.errors import AppError
@@ -80,6 +81,25 @@ FALLBACK_REPLIES = {
     "Odia": "କ୍ଷମା କରିବେ, ଟିକେ ବୈଷୟିକ ଅସୁବିଧା ହେଲା। ଦୟାକରି ଆଉ ଥରେ କହିବେ କି?",
 }
 FALLBACK_REPLY = FALLBACK_REPLIES["Hindi"]
+# When the model has failed on consecutive turns, the call is handed to a person and closed
+# politely in the call's language (M12, NFR-44). Texts other than Hindi and English need
+# review by native speakers.
+TECHNICAL_GOODBYES = {
+    "Hindi": ("माफ़ कीजिए, अभी तकनीकी दिक्कत आ रही है। हमारे सहयोगी आपको जल्द ही कॉल करेंगे। धन्यवाद।"),
+    "English": (
+        "Sorry, we are having technical trouble. A colleague will call you back shortly. Thank you."
+    ),
+    "Tamil": "மன்னிக்கவும், தொழில்நுட்பக் கோளாறு உள்ளது. எங்கள் சக ஊழியர் விரைவில் உங்களை அழைப்பார். நன்றி.",
+    "Telugu": "క్షమించండి, సాంకేతిక సమస్య ఉంది. మా సహోద్యోగి త్వరలో మీకు కాల్ చేస్తారు. ధన్యవాదాలు.",
+    "Kannada": "ಕ್ಷಮಿಸಿ, ತಾಂತ್ರಿಕ ತೊಂದರೆ ಇದೆ. ನಮ್ಮ ಸಹೋದ್ಯೋಗಿ ಶೀಘ್ರದಲ್ಲೇ ನಿಮಗೆ ಕರೆ ಮಾಡುತ್ತಾರೆ. ಧನ್ಯವಾದಗಳು.",
+    "Malayalam": "ക്ഷമിക്കണം, സാങ്കേതിക പ്രശ്നമുണ്ട്. ഞങ്ങളുടെ സഹപ്രവർത്തകൻ ഉടൻ നിങ്ങളെ വിളിക്കും. നന്ദി.",
+    "Marathi": "माफ करा, तांत्रिक अडचण येत आहे. आमचे सहकारी लवकरच तुम्हाला फोन करतील. धन्यवाद.",
+    "Gujarati": "માફ કરશો, ટેકનિકલ તકલીફ છે. અમારા સહકાર્યકર ટૂંક સમયમાં તમને ફોન કરશે. આભાર.",
+    "Bengali": "দুঃখিত, প্রযুক্তিগত সমস্যা হচ্ছে। আমাদের একজন সহকর্মী শীঘ্রই আপনাকে ফোন করবেন। ধন্যবাদ।",
+    "Odia": "କ୍ଷମା କରିବେ, ବୈଷୟିକ ଅସୁବିଧା ହେଉଛି। ଆମର ସହକର୍ମୀ ଶୀଘ୍ର ଆପଣଙ୍କୁ ଫୋନ କରିବେ। ଧନ୍ୟବାଦ।",
+}
+ESCALATE_AFTER_FALLBACKS = 3  # consecutive turns answered with the fallback, greeting included
+MODEL_RETRY_BACKOFF_S = 0.3  # one retry of a transient provider failure (429, 5xx)
 MAX_STEPS = 6
 HISTORY_TURNS = 12
 ESCALATE_AFTER_TOOL_FAILURES = 3
@@ -291,6 +311,67 @@ def _earlier_actions(session: Session, conv: Conversation) -> list[str]:
     return done
 
 
+_OPEN_DRAFT = frozenset({"EMPTY", "DRAFT", "AWAITING_CONFIRMATION", "FAILED"})
+
+
+def end_on_disconnect(
+    session: Session,
+    clock: Clock,
+    session_id: str,
+    *,
+    outcome_without_order: CallOutcome = CallOutcome.DISCONNECTED,
+    summary: str = "The call was disconnected before the agent ended it.",
+) -> str | None:
+    """The line dropped, or the operator hung up, before the agent ended the call (M12).
+
+    - An order still being built or read back is cancelled (reason DISCONNECTED). Nothing is
+      confirmed or submitted because of a disconnect.
+    - A confirmed order is not dropped: the retailer said yes to that exact version. If it was
+      not submitted, it is marked SUBMISSION_PENDING, retried with its own key and followed up
+      by a person.
+    - The call records its outcome: ORDER_SUBMITTED if an order was placed, else
+      `outcome_without_order` (DISCONNECTED; ESCALATED when the backend closes the call).
+
+    Idempotent: a call that already ended is left as it is. Returns the outcome recorded.
+    """
+    live = campaigns.get_session(session, session_id)  # CALL_SESSION_NOT_FOUND
+    conv = session.scalar(
+        select(Conversation).where(Conversation.session_id == session_id).with_for_update()
+    )
+    if live.status == "ENDED" or (conv is not None and conv.ended):
+        return None
+    if conv is not None and conv.draft_id is not None:
+        draft = orders.get_draft(session, conv.draft_id)
+        if draft.status in _OPEN_DRAFT:
+            orders.cancel_draft(session, clock, draft.draft_id, reason="DISCONNECTED")
+        elif draft.status == "CONFIRMED":
+            orders.mark_submission_pending(session, clock, draft.draft_id)
+            if not followups.has_escalation(session, session_id, "ORDER_SUBMISSION_PENDING"):
+                followups.create_escalation(
+                    session,
+                    clock,
+                    session_id=session_id,
+                    reason_code="ORDER_SUBMISSION_PENDING",
+                    summary="The retailer confirmed the order, then the call dropped before it "
+                    "was placed. It is being retried; please make sure it was placed once.",
+                )
+    placed = orders.order_ids_for_call(session, session_id)
+    outcome = CallOutcome.ORDER_SUBMITTED if placed else outcome_without_order
+    campaigns.complete_session(
+        session,
+        clock,
+        session_id,
+        outcome=outcome,
+        summary=summary,
+        order_id=placed[-1] if placed else None,
+    )
+    if conv is not None:
+        conv.ended = True
+        conv.updated_at = clock.now()
+    session.flush()
+    return outcome.value
+
+
 def record_interruption(
     session: Session, clock: Clock, session_id: str, turn_no: int, heard_text: str
 ) -> None:
@@ -452,17 +533,51 @@ def _update_counters(result: ToolResult, counters: dict[str, int]) -> None:
         counters["clarifications"] = 0
 
 
+def _close_on_provider_failure(
+    session: Session, clock: Clock, conv: Conversation, language_name: str
+) -> str:
+    """The model failed on consecutive turns: hand the call to a person, close it politely and
+    keep any order as the disconnect rules do (M12, NFR-44). Returns the goodbye."""
+    followups.create_escalation(
+        session,
+        clock,
+        session_id=conv.session_id,
+        reason_code="PROVIDER_FAILURE",
+        summary="The assistant could not answer on several turns. The call was closed politely; "
+        "please call the retailer back.",
+    )
+    end_on_disconnect(
+        session,
+        clock,
+        conv.session_id,
+        outcome_without_order=CallOutcome.ESCALATED,
+        summary="The assistant could not answer; the call was handed to a person.",
+    )
+    return TECHNICAL_GOODBYES.get(language_name, TECHNICAL_GOODBYES["English"])
+
+
 # --- the model loop -----------------------------------------------------------------------
 
 
-def _ask_model(llm: LLM, messages: list[Message], timeout: float) -> LLMStep:
-    tools = tool_specs()
-    future = _EXECUTOR.submit(llm.next_step, messages, tools)
+def _ask_once(llm: LLM, messages: list[Message], timeout: float) -> LLMStep:
+    future = _EXECUTOR.submit(llm.next_step, messages, tool_specs())
     try:
         return future.result(timeout=timeout)
     except FutureTimeout:
         future.cancel()
         raise LLMTimeout("the model did not answer in time") from None
+
+
+def _ask_model(llm: LLM, messages: list[Message], timeout: float) -> LLMStep:
+    """One model step. A transient provider failure (rate limit, server error) is retried
+    once (M12); a timeout is not, because a second wait would leave the retailer in silence."""
+    try:
+        return _ask_once(llm, messages, timeout)
+    except LLMError as exc:
+        if not exc.retryable:
+            raise
+        time.sleep(MODEL_RETRY_BACKOFF_S)
+        return _ask_once(llm, messages, timeout)
 
 
 def run_turn(
@@ -594,6 +709,8 @@ def run_turn(
                     session, clock, conv, tracker, counters, notes, offers_on_table=offers_on_table
                 )
                 payload = {"ok": result.ok, "code": result.code, "data": result.data}
+                if not result.ok:  # tells the model whether trying again could help (NFR-15)
+                    payload["retryable"] = result.retryable
                 # A changed policy travels inside the tool result: not every provider accepts
                 # system messages mid-conversation (ADR-019).
                 policy = state_instructions(
@@ -619,6 +736,10 @@ def run_turn(
     if reply_text is None:
         fallback = True
         reply_text = FALLBACK_REPLIES.get(spoken.current, FALLBACK_REPLY)
+    conv.fallback_streak = conv.fallback_streak + 1 if fallback else 0
+    if conv.fallback_streak >= ESCALATE_AFTER_FALLBACKS and not conv.ended:
+        reply_text = _close_on_provider_failure(session, clock, conv, spoken.current)
+        notes.append("provider_failure_escalated")
 
     guarded = guardrails.check_reply(reply_text, submitted_this_turn=ctx.submitted_this_turn)
     final_text = guarded.text

@@ -30,7 +30,10 @@ interprets and talks (ADR-001).
 | S4 Browser WebRTC spike, Pipecat (contract note, echo/stop spike, measured) | Done; D-16 decided: Pipecat (ADR-017 amendment) |
 | M9 Scenario suite (28 fixtures, tier 1 in CI, tier 2 live + Gemini grader, identity check A-5) | Tier 1 done; tier 2 baseline pending (Gemini top-up) |
 | M10 Language manager (detection, switching, D-8 fallback for Assamese) | Done; CS05 tier 2 pending (Gemini top-up) |
-| M11 onwards | Not started |
+| M11 Voice gateway, browser WebRTC, demo pages (`feat/m11-voice`) | In progress: built and in CI; owner's Hindi/English voice order and the 30-turn latency report pending |
+| M12 Reliability and failure modes (`feat/m12-reliability`, stacked on M11) | Built: fault-injection suite green; merges after M11 |
+| M13 Exotel phone calls | Deferred until after the browser demo |
+| M14, M15 | Not started |
 
 ## Layout
 

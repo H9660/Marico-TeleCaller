@@ -8,7 +8,6 @@ Rules, enforced here and not by the prompt (ADR-001, NFR-27):
 - Sales tools are refused while selling is paused (ADR-018) or stopped (abuse).
 """
 
-import hashlib
 import json
 import time
 from collections.abc import Callable
@@ -236,6 +235,7 @@ class ToolResult:
     code: str
     data: dict[str, Any]
     latency_ms: int
+    retryable: bool = False  # a transient failure: the same call may succeed later (NFR-15)
 
 
 @dataclass(frozen=True)
@@ -550,23 +550,33 @@ def _submit_order(ctx: ToolContext, args: SubmitOrderArgs) -> dict:
     draft_id = ctx.draft_id()
     if draft_id is None:
         raise AppError("EMPTY_DRAFT", "There is no order to submit.")
-    current = orders.get_draft(ctx.session, draft_id)
-    # The idempotency key is made here, never by the model: one key per draft version.
-    key = "SUB_" + hashlib.sha256(f"{draft_id}:{current.version}".encode()).hexdigest()[:40]
-    result = orders.submit_draft(
-        ctx.session,
-        ctx.clock,
-        ctx.adapter,
-        draft_id,
-        expected_version=current.version,
-        idempotency_key=key,
-    )
+    # Same-key retries while the order system does not answer (M12); the key is made by the
+    # backend from the draft version, never by the model.
+    result = orders.submit_with_retries(ctx.session, ctx.clock, ctx.adapter, draft_id)
     ctx.conversation.last_submit_status = result.status
     if result.status == "SUBMITTED":
         ctx.submitted_this_turn = True
         ctx.submitted_order = _json(result.order)
         ctx.actions.append("submit_order")
         ctx.conversation.draft_id = None  # the next order starts a fresh draft
+    elif result.status == "PENDING":
+        # The order may already be with the distributor: a person follows it up, and the
+        # backend keeps retrying with the same key. Nothing is said to be placed.
+        if not followups.has_escalation(ctx.session, ctx.session_id, "ORDER_SUBMISSION_PENDING"):
+            followups.create_escalation(
+                ctx.session,
+                ctx.clock,
+                session_id=ctx.session_id,
+                reason_code="ORDER_SUBMISSION_PENDING",
+                summary="The retailer confirmed the order, but the order system did not answer. "
+                "It is being retried; please make sure it was placed once.",
+            )
+        data = _json(result)
+        data["instruction"] = (
+            "Tell the retailer the order is noted and will be confirmed shortly. Do not say it "
+            "is placed. Do not ask them to repeat it."
+        )
+        return data
     return _json(result)
 
 
@@ -790,7 +800,7 @@ def execute(ctx: ToolContext, name: str, raw_arguments: dict[str, Any]) -> ToolR
     """Run one tool call safely and log it once. Never raises: the outcome is a result the
     model can read (business errors are codes, not exceptions)."""
     started = time.perf_counter()
-    ok, code, data, validated = _dispatch(ctx, name, raw_arguments)
+    ok, code, data, validated, retryable = _dispatch(ctx, name, raw_arguments)
     latency = int((time.perf_counter() - started) * 1000)
     ctx.session.add(
         ToolCallLog(
@@ -807,34 +817,34 @@ def execute(ctx: ToolContext, name: str, raw_arguments: dict[str, Any]) -> ToolR
             created_at=ctx.clock.now(),
         )
     )
-    return ToolResult(name, ok, code, data, latency)
+    return ToolResult(name, ok, code, data, latency, retryable)
 
 
 def _dispatch(ctx: ToolContext, name: str, raw_arguments: dict[str, Any]):
     definition = TOOLS.get(name)
     if definition is None:
-        return False, "TOOL_UNAVAILABLE", {}, None
+        return False, "TOOL_UNAVAILABLE", {}, None, False
     if ctx.conversation.ended:
-        return False, "CALL_ALREADY_ENDED", {}, None
+        return False, "CALL_ALREADY_ENDED", {}, None, False
     if ctx.conversation.identity == "DENIED" and name in HISTORY_TOOLS | SALES_TOOLS:
-        return False, "IDENTITY_DENIED", {}, None
+        return False, "IDENTITY_DENIED", {}, None, False
     if ctx.conversation.identity != "CONFIRMED" and name in HISTORY_TOOLS:
-        return False, "IDENTITY_NOT_CONFIRMED", {}, None
+        return False, "IDENTITY_NOT_CONFIRMED", {}, None, False
     if ctx.tracker.state.level == Level.ABUSIVE and name in STOP_BLOCKED_TOOLS:
-        return False, "SELLING_STOPPED", {}, None
+        return False, "SELLING_STOPPED", {}, None, False
     if ctx.tracker.state.selling_paused and name in PAUSE_BLOCKED_TOOLS:
-        return False, "SELLING_PAUSED", {}, None
+        return False, "SELLING_PAUSED", {}, None, False
     try:
         args = definition.args.model_validate(raw_arguments or {})
     except ValidationError as exc:
         fields = sorted({".".join(str(p) for p in e["loc"]) for e in exc.errors()})
-        return False, "INVALID_ARGUMENTS", {"fields": fields}, None
+        return False, "INVALID_ARGUMENTS", {"fields": fields}, None, False
     try:
         with ctx.session.begin_nested():  # the call succeeds or changes nothing
             data = definition.handler(ctx, args)
-        return True, "OK", data, args
+        return True, "OK", data, args, False
     except AppError as exc:
-        return False, exc.code, {"message": exc.message, **exc.details}, args
+        return False, exc.code, {"message": exc.message, **exc.details}, args, exc.retryable
 
 
 def pause_suggestions(session: Session, clock: Clock, session_id: str) -> int:

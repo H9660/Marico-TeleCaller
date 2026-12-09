@@ -16,6 +16,9 @@ class Settings(BaseSettings):
 
     app_env: str = Field(default="local", description="local | test | demo | production")
     log_level: str = "INFO"
+    # Orders whose submission went unanswered are retried with their own key this often
+    # (M12); 0 turns the background retry off (tests use the endpoint instead).
+    submission_retry_seconds: float = Field(default=60.0, ge=0)
 
     database_url: str = "postgresql+psycopg://marico:marico@localhost:5432/marico"
 

@@ -6,6 +6,7 @@ serialised. Functions flush but never commit; the caller commits, or rolls back 
 Order value uses Distributor_Billing_Price_INR only (FR-12).
 """
 
+import hashlib
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -78,6 +79,28 @@ def _move(draft: OrderDraft, target: DraftStatus, clock: Clock) -> None:
     assert_transition(draft.status, target)  # raises INVALID_TRANSITION
     draft.status = target.value
     draft.updated_at = clock.now()
+
+
+SUBMISSION_PENDING = "SUBMISSION_PENDING"
+SUBMIT_ATTEMPTS = 3  # tries with the same key before a submission is left pending (M12)
+
+
+def submission_key(draft_id: str, version: int) -> str:
+    """The idempotency key of one draft version, made by the backend, never by the model:
+    every retry of the same confirmed order uses the same key (ADR-005)."""
+    return "SUB_" + hashlib.sha256(f"{draft_id}:{version}".encode()).hexdigest()[:40]
+
+
+def _refuse_if_pending(draft: OrderDraft) -> None:
+    """A confirmed order whose submission went unanswered may already be with the distributor.
+    It cannot change until a retry settles it, or it could be placed twice (M12)."""
+    if draft.failure_code == SUBMISSION_PENDING:
+        raise AppError(
+            SUBMISSION_PENDING,
+            "This order is being confirmed with the distributor and cannot change now.",
+            http_status=409,
+            retryable=True,
+        )
 
 
 def _touch(draft: OrderDraft, clock: Clock) -> None:
@@ -238,6 +261,7 @@ def upsert_line(
 ) -> DraftView:
     """Add a SKU line, or change it. SET replaces the quantity; ADD adds to it (C-10)."""
     draft = _load(session, draft_id, lock=True)
+    _refuse_if_pending(draft)
     _check_version(draft, expected_version)
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
         raise AppError(
@@ -277,6 +301,7 @@ def remove_line(
     session: Session, clock: Clock, draft_id: str, sku_id: str, *, expected_version: int
 ) -> DraftView:
     draft = _load(session, draft_id, lock=True)
+    _refuse_if_pending(draft)
     _check_version(draft, expected_version)
     line = session.get(OrderDraftLine, (draft_id, sku_id))
     if line is None:
@@ -303,6 +328,7 @@ def cancel_draft(
 ) -> DraftView:
     """Close an order that is still open (C-7: e.g. reason DISCONNECTED)."""
     draft = _load(session, draft_id, lock=True)
+    _refuse_if_pending(draft)
     if expected_version is not None:
         _check_version(draft, expected_version)
     _move(draft, DraftStatus.CANCELLED, clock)
@@ -324,6 +350,7 @@ def validate_draft(
     to DRAFT with line errors. Re-validating an awaiting draft drops its read-back first.
     """
     draft = _load(session, draft_id, lock=True)
+    _refuse_if_pending(draft)
     _check_version(draft, expected_version)
     if draft.status == DraftStatus.EMPTY:
         raise AppError(
@@ -368,6 +395,7 @@ def confirm_draft(
 ) -> ConfirmationView:
     """Record the retailer's explicit yes to this exact draft version (ADR-005)."""
     draft = _load(session, draft_id, lock=True)
+    _refuse_if_pending(draft)
     _check_version(draft, expected_version)
     _move(draft, DraftStatus.CONFIRMED, clock)  # only from AWAITING_CONFIRMATION
     confirmation = Confirmation(
@@ -501,6 +529,7 @@ def submit_draft(
         )
     )
     _move(draft, DraftStatus.SUBMITTED, clock)
+    draft.failure_code = None
     session.flush()
     return SubmitResult(status="SUBMITTED", order=record)
 
@@ -542,3 +571,79 @@ def list_orders(
 def recent_orders(session: Session, retailer_id: str, limit: int = 3) -> list[OrderRecord]:
     """The retailer's most recent orders placed through calls, newest first."""
     return list_orders(session, retailer_id=retailer_id, limit=limit)
+
+
+# --- unanswered submissions (M12) ---------------------------------------------------------
+
+
+def submit_with_retries(
+    session: Session, clock: Clock, adapter: DistributorOrderAdapter, draft_id: str
+) -> SubmitResult:
+    """Submit the confirmed draft, retrying with the same key while the order system does not
+    answer. If it never answers, the order may or may not have reached it: the draft stays
+    CONFIRMED, is marked SUBMISSION_PENDING and is retried later with the same key
+    (`retry_pending_submissions`). Business failures are returned at once, never retried."""
+    draft = _load(session, draft_id)
+    key = submission_key(draft_id, draft.version)
+    for _ in range(SUBMIT_ATTEMPTS):
+        try:
+            with session.begin_nested():  # a timeout rolls back its own attempt only
+                return submit_draft(
+                    session,
+                    clock,
+                    adapter,
+                    draft_id,
+                    expected_version=draft.version,
+                    idempotency_key=key,
+                )
+        except AppError as exc:
+            if exc.code != "PROVIDER_TIMEOUT":
+                raise
+    mark_submission_pending(session, clock, draft_id)
+    return SubmitResult(
+        status="PENDING", failure_code=SUBMISSION_PENDING, detail={"attempts": SUBMIT_ATTEMPTS}
+    )
+
+
+def mark_submission_pending(session: Session, clock: Clock, draft_id: str) -> DraftView:
+    """A confirmed order that was not (or not knowingly) submitted: retried later with its own
+    key (M12). Only a confirmed draft qualifies."""
+    draft = _load(session, draft_id, lock=True)
+    if draft.status != DraftStatus.CONFIRMED:
+        raise AppError(
+            "ORDER_NOT_CONFIRMED",
+            "Only a confirmed order can wait for submission.",
+            http_status=409,
+        )
+    draft.failure_code = SUBMISSION_PENDING
+    draft.updated_at = clock.now()
+    session.flush()
+    return _view(session, draft)
+
+
+def pending_submissions(session: Session) -> list[str]:
+    """Drafts whose submission went unanswered, oldest first."""
+    return list(
+        session.scalars(
+            select(OrderDraft.draft_id)
+            .where(
+                OrderDraft.status == DraftStatus.CONFIRMED,
+                OrderDraft.failure_code == SUBMISSION_PENDING,
+            )
+            .order_by(OrderDraft.updated_at)
+        )
+    )
+
+
+def retry_pending_submissions(
+    session: Session, clock: Clock, adapter: DistributorOrderAdapter, *, limit: int = 20
+) -> dict[str, str]:
+    """Retry unanswered submissions with their original keys. Returns draft ID -> status:
+    SUBMITTED, FAILED (a business failure, e.g. the stock went) or PENDING (still no answer)."""
+    results: dict[str, str] = {}
+    for draft_id in pending_submissions(session)[:limit]:
+        draft = _load(session, draft_id, lock=True)
+        draft.failure_code = None  # let submit_draft through; restored if still unanswered
+        result = submit_with_retries(session, clock, adapter, draft_id)
+        results[draft_id] = result.status
+    return results

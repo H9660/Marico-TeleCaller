@@ -112,7 +112,7 @@ class OrderRecord(BaseModel):
 class SubmitResult(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    status: Literal["SUBMITTED", "FAILED"]
+    status: Literal["SUBMITTED", "FAILED", "PENDING"]  # PENDING: unanswered, retried later
     order: OrderRecord | None = None
     failure_code: str | None = None
     detail: dict[str, Any] = Field(default_factory=dict)

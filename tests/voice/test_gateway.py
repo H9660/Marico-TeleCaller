@@ -18,7 +18,7 @@ from app.voice.gateway import (
     segments_of,
     split_sentences,
 )
-from app.voice.speech import FakeSTT, FakeTTS
+from app.voice.speech import FakeSTT, FakeTTS, Transcript
 from app.voice.transport import FakeTransport
 
 RATE = 16000
@@ -37,6 +37,7 @@ class ScriptedConversation:
         self.turn = 0
         self.utterances: list[str] = []
         self.interruptions: list[tuple[int, str]] = []
+        self.disconnects = 0
 
     def _next(self) -> AgentReply:
         self.turn += 1
@@ -61,6 +62,9 @@ class ScriptedConversation:
 
     async def interrupted(self, turn_no, heard_text):
         self.interruptions.append((turn_no, heard_text))
+
+    async def disconnected(self):
+        self.disconnects += 1
 
 
 @pytest.fixture(params=["fake", "browser"])
@@ -298,3 +302,123 @@ def test_input_is_buffered_into_frames_and_converted_to_the_recogniser_rate():
 
     run(session, script)
     assert stt.streams[0].received == pytest.approx(1.0, abs=0.01)  # 10 frames of 100 ms
+
+
+# --- M12: failures of the speech providers and of the line ------------------------------
+
+
+def make_faulty(replies, transcripts=(), *, tts_fail_opens=0, stt_fail_reopens=0, **options):
+    transport = FakeTransport()
+    stt = FakeSTT(list(transcripts), fail_reopens=stt_fail_reopens)
+    tts = FakeTTS(fail_opens=tts_fail_opens, seconds_per_char=0.004)
+    conversation = ScriptedConversation(replies, **options)
+    session = VoiceSession(transport, stt, tts, conversation, language="Hindi", end_tail_s=0)
+    return session, transport, stt, tts, conversation
+
+
+def test_a_hang_up_is_reported_once_and_an_agent_ending_is_not():
+    session, transport, stt, tts, conversation = make_faulty(["Namaste ji."])
+
+    async def script():
+        await until(lambda: len(session.timings) == 1)
+        await transport.hang_up()
+
+    run(session, script)
+    assert conversation.disconnects == 1
+
+    ended, transport, *_rest, by_agent = make_faulty(
+        ["Namaste ji.", "Dhanyavaad."], transcripts=["Bas"], end_on=2
+    )
+
+    async def ending():
+        await until(lambda: len(ended.timings) == 1)
+        await transport.say(SPOKEN)
+
+    run(ended, ending)
+    assert by_agent.disconnects == 0
+
+
+def test_a_voice_that_fails_once_is_reopened_and_the_reply_is_heard():
+    session, transport, stt, tts, conversation = make_faulty(["Namaste ji."], tts_fail_opens=1)
+
+    async def script():
+        await until(lambda: len(session.timings) == 1)
+        await transport.hang_up()
+
+    run(session, script)
+    assert tts.failed_opens == 1 and tts.streams[0].spoken == ["Namaste ji."]
+    assert conversation.interruptions == []  # heard in full
+
+
+def test_a_reply_the_voice_could_not_speak_is_recorded_as_not_heard():
+    """A read-back nobody heard must not be confirmable (ADR-013): the turn is recorded as
+    interrupted with nothing heard, and the call goes on."""
+    session, transport, stt, tts, conversation = make_faulty(
+        ["Namaste ji.", "Aapka order: Parachute 500 ml, das piece. Confirm karun?", "Ji."],
+        transcripts=["Parachute das", "Haan"],
+    )
+
+    async def script():
+        await until(lambda: len(session.timings) == 1)
+        tts.fail_opens = 2  # the voice service goes down for the read-back
+        await transport.say(SPOKEN)
+        await until(lambda: len(session.timings) == 2)
+        await transport.say(SPOKEN)  # the retailer goes on; the call is still live
+        await until(lambda: len(session.timings) == 3)
+        await transport.hang_up()
+
+    run(session, script)
+    assert conversation.interruptions == [(2, "")]
+    assert conversation.utterances == ["Parachute das", "Haan"]
+    assert session.timings[1].interrupted and session.timings[1].sentences_heard == 0
+
+
+def test_a_recogniser_that_drops_is_reopened_and_hears_the_next_turn():
+    session, transport, stt, tts, conversation = make_faulty(
+        ["Namaste ji.", "Ji, boliye."], transcripts=["Parachute chahiye"]
+    )
+
+    async def script():
+        await until(lambda: len(session.timings) == 1)
+        stt.streams[0].drop()  # the provider closes the stream
+        await until(lambda: len(stt.streams) == 2)
+        await transport.say(SPOKEN)
+        await until(lambda: len(session.timings) == 2)
+        await transport.hang_up()
+
+    run(session, script)
+    assert conversation.utterances == ["Parachute chahiye"]
+    assert stt.streams[0].closed and conversation.disconnects == 1
+
+
+def test_a_recogniser_that_cannot_be_reopened_ends_the_call_as_a_disconnect():
+    """A deaf line is worse than a closed one: the call ends and its outcome is recorded."""
+    session, transport, stt, tts, conversation = make_faulty(["Namaste ji."], stt_fail_reopens=5)
+
+    async def script():
+        await until(lambda: len(session.timings) == 1)
+        stt.streams[0].drop()
+
+    run(session, script)  # ends without a hang-up
+    assert transport.closed and conversation.disconnects == 1
+
+
+def test_a_duplicate_final_transcript_starts_no_second_turn():
+    session, transport, stt, tts, conversation = make_faulty(
+        ["Namaste ji.", "Ji, das piece.", "Ji, phir se das."],
+        transcripts=["Parachute das", "Parachute das"],
+    )
+
+    async def script():
+        await until(lambda: len(session.timings) == 1)
+        await transport.say(SPOKEN)
+        await until(lambda: len(session.timings) == 2)
+        stt.streams[0].inject(Transcript("Parachute das", final=True))  # sent twice
+        await asyncio.sleep(0.2)
+        assert conversation.utterances == ["Parachute das"]
+        await transport.say(SPOKEN)  # the retailer really says it again: new speech
+        await until(lambda: len(session.timings) == 3)
+        await transport.hang_up()
+
+    run(session, script)
+    assert conversation.utterances == ["Parachute das", "Parachute das"]

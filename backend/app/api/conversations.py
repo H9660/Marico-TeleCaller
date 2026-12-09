@@ -22,7 +22,13 @@ from app.agent.models import (
     ToolCallLog,
     turns_newest_first,
 )
-from app.agent.orchestrator import FALLBACK_REPLIES, TurnResult, open_conversation, run_turn
+from app.agent.orchestrator import (
+    FALLBACK_REPLIES,
+    TurnResult,
+    end_on_disconnect,
+    open_conversation,
+    run_turn,
+)
 from app.campaigns import service as campaigns
 from app.catalogue import service as catalogue
 from app.core.errors import AppError
@@ -119,6 +125,17 @@ async def turn(session_id: str, body: TurnRequest, request: Request) -> TurnResp
         _run, request.app, session_id, body.utterance, request.headers.get("X-Correlation-ID")
     )
     return _response(result)
+
+
+@router.post("/{session_id}/hangup")
+def hang_up(session_id: str, request: Request) -> dict[str, Any]:
+    """The operator hung up a text call (M12). Like a dropped voice call: an order still being
+    built is cancelled, a confirmed one is kept for submission, the outcome is recorded.
+    Idempotent: hanging up an ended call changes nothing."""
+    state = request.app.state
+    with state.session_factory() as session, session.begin():
+        outcome = end_on_disconnect(session, state.clock, session_id)
+    return {"session_id": session_id, "outcome": outcome}
 
 
 @router.get("/{session_id}/state")

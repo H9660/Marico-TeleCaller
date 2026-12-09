@@ -4,7 +4,10 @@ Dependencies that tests need to replace (settings, clock, database engine) are p
 and stored on `app.state`, rather than read from module globals.
 """
 
+import asyncio
+import contextlib
 import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -16,6 +19,7 @@ from app.agent.language_classifier import LLMLanguageClassifier
 from app.agent.llm import LLM
 from app.agent.providers.factory import build_llm
 from app.api import calls, conversations, health, orders
+from app.api.orders import retry_pending_submissions_once
 from app.core.clock import Clock, SystemClock
 from app.core.config import Settings, get_settings
 from app.core.db import make_engine, make_session_factory
@@ -28,6 +32,32 @@ from app.orders.adapters import DistributorOrderAdapter, MockOrderAdapter
 STATIC_DIR = Path(__file__).with_name("static")
 
 API_PREFIX = "/api/v1"
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    """Background work for the app's lifetime: retrying unanswered order submissions (M12)."""
+    seconds = app.state.settings.submission_retry_seconds
+    task = asyncio.create_task(_retry_submissions_forever(app, seconds)) if seconds else None
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+
+async def _retry_submissions_forever(app: FastAPI, seconds: float) -> None:
+    log = logging.getLogger("app.orders.retry")
+    while True:
+        await asyncio.sleep(seconds)
+        try:
+            results = await asyncio.to_thread(retry_pending_submissions_once, app)
+            if results:
+                log.info("submission_retry", extra={"results": results})
+        except Exception:
+            log.exception("submission_retry_failed")
 
 
 def create_app(
@@ -44,7 +74,7 @@ def create_app(
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
-    app = FastAPI(title="Marico AI Telecalling Agent", version="0.1.0")
+    app = FastAPI(title="Marico AI Telecalling Agent", version="0.1.0", lifespan=_lifespan)
     app.state.settings = settings
     app.state.clock = clock or SystemClock(settings.business_timezone)
     app.state.engine = engine or make_engine(settings.database_url)

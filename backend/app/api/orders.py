@@ -4,7 +4,7 @@ Each order is the canonical record the distributor integration received (ADR-016
 shows exactly what was submitted: products, quantities, prices and the confirmation.
 """
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, FastAPI, Query, Request
 
 from app.orders import service as orders
 from app.orders.schemas import OrderRecord
@@ -28,3 +28,18 @@ def list_orders(
 def get_order(order_id: str, request: Request) -> OrderRecord:
     with request.app.state.session_factory() as session:
         return orders.get_order(session, order_id)  # ORDER_NOT_FOUND, 404
+
+
+def retry_pending_submissions_once(app: FastAPI) -> dict[str, str]:
+    """One pass over unanswered submissions, in its own transaction (M12)."""
+    state = app.state
+    with state.session_factory() as session, session.begin():
+        return orders.retry_pending_submissions(session, state.clock, state.order_adapter)
+
+
+@router.post("/retry-pending")
+def retry_pending(request: Request) -> dict[str, dict[str, str]]:
+    """Retry now the orders whose submission went unanswered, each with its own key (M12).
+    The app also does this in the background. Returns draft ID -> SUBMITTED, FAILED or
+    PENDING."""
+    return {"results": retry_pending_submissions_once(request.app)}

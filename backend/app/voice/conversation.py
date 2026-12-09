@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.agent.llm import LLM
 from app.agent.orchestrator import (
     TurnResult,
+    end_on_disconnect,
     open_conversation,
     record_interruption,
     run_turn,
@@ -91,6 +92,15 @@ class AgentConversation:
                 record_interruption(session, self.clock, self.session_id, turn_no, heard_text)
 
         await asyncio.to_thread(record)
+
+    async def disconnected(self) -> None:
+        """The call ended without the agent ending it: outcome and open order settled (M12)."""
+
+        def settle() -> None:
+            with self.session_factory() as session, session.begin():
+                end_on_disconnect(session, self.clock, self.session_id)
+
+        await asyncio.to_thread(settle)
 
     async def record_timing(self, timing: TurnTiming) -> None:
         values: dict[str, Any] = {f.name: getattr(timing, f.name) for f in fields(timing)}
