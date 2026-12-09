@@ -669,8 +669,22 @@ newest first, in the same design system:
 It reads `GET /api/v1/orders` and refreshes every 10 s; the call page's result card links to
 the order. Shared styles moved to `static/call/theme.css`.
 
-Still open for acceptance: a full order by voice in Hindi and in English, and the 30-turn latency
-baseline.
+**Acceptance (2026-12-10):**
+- **Met:** full voice orders in the browser, in Hindi (6 calls) and English (1), plus Gujarati
+  and Bengali.
+- **Met:** the same gateway suite runs against `FakeTransport` and `BrowserTransport` (CI); the
+  orchestrator is in process.
+- **Met:** cancelled output is not recorded as spoken (test with a fake TTS stream).
+- **Met:** the audio-fixture tests run through the pipeline.
+- **Latency baseline:** 183 turns over 27 calls, in `docs/implementation/m11-latency-baseline.md`.
+  - First audio p50 2.84 s, p95 8.24 s: the 2.5 s target is **not met**. It is reached on 41% of
+    replies. The model is about 88% of the time, and turns with tools take 3–4 model steps.
+  - The greeting is p50 1.77 s.
+  - Barge-in: the gateway stop is 0–1 ms. With Sarvam's speech-start detection (S2,
+    p50 ~0.4 s), it is about 0.4 s end to end, under 500 ms.
+  - The report lists what would close the gap (spoken acknowledgement during tools, fewer model
+    steps, a faster first step). This is recorded as a deviation; it does not block M11, whose
+    criterion is a measured baseline.
 
 ### M12 — Reliability and failure modes (M) — NFR-15/17/44/47
 
