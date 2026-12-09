@@ -15,6 +15,7 @@ def test_healthz_reports_database_ok(db_client):
 def test_healthz_reports_unreachable_database_as_503():
     # Port 1 on localhost refuses connections immediately.
     settings = Settings(
+        _env_file=None,  # the developer's .env (e.g. a half-set brain) must not leak in
         database_url="postgresql+psycopg://x:x@127.0.0.1:1/none?connect_timeout=2",
         log_level="WARNING",
     )

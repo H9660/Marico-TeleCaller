@@ -25,7 +25,7 @@ interprets and talks (ADR-001).
 | M6 Recommendations and cross-sell | Done |
 | M7 Campaigns, call sessions, follow-ups | Done |
 | M8 Agent orchestrator, text channel | Done |
-| S1 Model adapters (Gemini/OpenAI/Anthropic/SLM, `BRAIN` switch) | Done; Gemini live round trip confirmed (`pytest -m live tests/live`) |
+| S1 Model adapters (Gemini/OpenAI/Anthropic/SLM, `BRAIN` switch) | Done; Gemini live round trip confirmed (`pytest -m live tests/live`). Claude Code headless test brain added 2026-12-09 (owner testing only) |
 | S2 Sarvam STT/TTS spike (contract note, live probe, ADR-020 accepted) | Done; 10 languages measured (`scripts/probe_sarvam.py`) |
 | S4 Browser WebRTC spike, Pipecat (contract note, echo/stop spike, measured) | Done for Pipecat; D-16 recommendation Pipecat, awaiting the owner |
 | M9 Scenario suite (28 fixtures, tier 1 in CI, tier 2 live + Gemini grader, identity check A-5) | Tier 1 done; tier 2 baseline pending (Gemini top-up) |
@@ -113,6 +113,14 @@ SCENARIO_IDS=CS01,CS15 ...   # a subset; the report goes to reports/scenarios/
 ```
 
 Do not run tier 2 at the same time as the normal suite: both rebuild `marico_test`.
+
+To test without an API key, run tier 2 through your own Claude Code login (host only, not for
+the demo; see `docs/integrations/claude-code.md`):
+
+```bash
+BRAIN=llm LLM_PROVIDER=claude_code LLM_MODEL=claude-haiku-5-5 LLM_REQUEST_TIMEOUT_SECONDS=60 \
+  REQUIRE_DB=1 .venv/Scripts/python -m pytest -m live tests/live/test_scenarios_live.py
+```
 
 ### Windows: "An Application Control policy has blocked this file"
 

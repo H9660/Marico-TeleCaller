@@ -29,13 +29,17 @@ class Settings(BaseSettings):
     # "llm": an API model chosen by LLM_PROVIDER. "slm": a self-hosted OpenAI-compatible server.
     # "none": no model; every turn gets the controlled fallback. The whole pipeline uses one.
     brain: Literal["none", "llm", "slm"] = "none"
-    llm_provider: Literal["gemini", "openai", "anthropic"] = "gemini"
+    # "claude_code": the local `claude -p` CLI (docs/integrations/claude-code.md). Developer
+    # testing on the host only: not for the demo or production (ADR-019 amendment).
+    llm_provider: Literal["gemini", "openai", "anthropic", "claude_code"] = "gemini"
     llm_model: str | None = None
     llm_base_url: str | None = None  # override the provider's documented base URL
     gemini_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
     anthropic_version: str = "2026-10-21"  # as in Anthropic's documented examples
+    claude_code_command: str = "claude"  # the CLI on PATH
+    claude_code_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
     slm_base_url: str | None = None  # e.g. https://<tunnel>.trycloudflare.com/v1
     slm_model: str | None = None
     slm_api_key: SecretStr | None = None

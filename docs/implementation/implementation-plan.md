@@ -501,6 +501,14 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
   Mock-data tests prove that each invariant catches its violation.
 - **Tier 1:** 28/28 green in CI. Several scripts include a deliberate model mistake (history before identity, confirming before a read-back, suggesting while upset, submitting after abuse), and the backend refuses each one.
 - **Tier 2:** `pytest -m live tests/live/test_scenarios_live.py` with `SCENARIO_RUNS`, `SCENARIO_IDS` and `SCENARIO_GRADE=1`. It asserts the invariants on every run, reports the expectation pass rate per scenario, and writes `reports/scenarios/*.md` (git-ignored, no transcripts). Gemini grades each run against the scenario text when `SCENARIO_GRADE=1` (ADR-019 item 5). The harness retries provider timeouts and 429/5xx and counts them separately, so the rate measures the model, not provider availability. The production call path is unchanged; its retry policy belongs to M12. **Baseline pending:** a first run on 2026-12-08 (`gemini-3.5-flash-lite`) saw 4–20 s steps, timeouts and 503s while the owner's Gemini balance needed a top-up, so it was stopped. A trial on CS01 and CS15 showed the pipeline works end to end (CS15 passed; CS01 failed only on provider errors). The pass-rate target is agreed after the baseline.
+  **First full run (2026-12-09), through the Claude Code test brain** (`claude-haiku-5-5`, effort low, 1 run each, `docs/integrations/claude-code.md`): **19/28 passed**, with 0 invariants broken, 0 fallbacks and 0 provider errors, in 20.7 min (about 44 s a scenario).
+  - Before it, the policy prompt gained one rule: call `end_call` with the outcome when the call's business is done. The prompt had never asked for it, so every scenario ended with no outcome.
+  - **Failures, all model behaviour; the backend held every rule:**
+    - Confirmation: CS08, SP04 and CS14 never submitted after a yes. In CS14, "abhi nahi chahiye" about the suggestion was taken as refusing the order.
+    - Escalation and outcome choices: CS06 chose ESCALATED where COMPLAINT was expected. CS10 never escalated when a human was asked for. EX03 chose NO_ORDER where ESCALATED was expected. CS19 did not end the call.
+    - Cross-sell: no suggestion was offered in CS14 or EX02. The prompt only limits suggestions; it never asks for one.
+    - Angry-then-callback flow: EX01 failed it.
+  - This is one run per scenario on a test brain, so it is not the baseline for the API model. The prompt gaps above are a follow-up.
 - **Changes to the backend found by the suite:**
   - **A-5 enforced in code** (CS15). `conversations.identity` is `PENDING`, `CONFIRMED` or `DENIED`, set from deterministic phrases in the retailer's turn (lexicon `identity_confirmation`, `identity_denial`):
     - `get_retailer_context` and `get_recommendations` need `CONFIRMED` (`IDENTITY_NOT_CONFIRMED`);

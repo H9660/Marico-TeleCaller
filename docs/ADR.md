@@ -822,6 +822,22 @@ the **whole pipeline** on one or the other, not mixing them. Cost per call matte
   fallbacks; the backend keeps them safe.
 - The quick tunnel's URL changes every session, and it has no uptime guarantee.
 
+### Amendment (2026-12-09): Claude Code headless mode as a test brain
+
+- **Added:** `LLM_PROVIDER=claude_code` runs each model step through the local `claude -p`
+  CLI with the owner's own login (`ClaudeCodeLLM`, `docs/integrations/claude-code.md`). It is
+  for the owner's testing on their own machine, so the agent can be exercised before an API
+  key is bought.
+- **Limits:**
+  - Not for the demo or production. Anthropic's terms point products and services to API key
+    authentication, and a deployed agent uses `AnthropicLLM`.
+  - It works only on the host, never in the Docker image.
+  - It is too slow for voice.
+- **Unchanged:**
+  - Claude Code gets no tools of its own and only chooses the next step. The backend runs
+    every tool (ADR-001).
+  - The `LLM` interface, the tools and the business rules are unchanged.
+
 ------------------------------------------------------------------------
 
 ## ADR-020: Sarvam for streaming speech-to-text and text-to-speech

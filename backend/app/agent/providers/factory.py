@@ -2,6 +2,7 @@
 
 from app.agent.llm import LLM, NullLLM
 from app.agent.providers.anthropic import AnthropicLLM
+from app.agent.providers.claude_code import ClaudeCodeLLM
 from app.agent.providers.openai_compatible import OpenAICompatibleLLM
 from app.core.config import Settings
 
@@ -62,6 +63,13 @@ def build_llm(settings: Settings) -> LLM:
             model=settings.llm_model,
             max_output_tokens=settings.llm_max_output_tokens,
             max_tokens_field="max_completion_tokens",  # max_tokens is deprecated on OpenAI
+            timeout_seconds=settings.llm_request_timeout_seconds,
+        )
+    if provider == "claude_code":  # developer testing on the host only (ADR-019 amendment)
+        return ClaudeCodeLLM(
+            model=settings.llm_model,
+            effort=settings.claude_code_effort,
+            command=settings.claude_code_command,
             timeout_seconds=settings.llm_request_timeout_seconds,
         )
     key = _secret(settings.anthropic_api_key)
