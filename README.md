@@ -32,7 +32,7 @@ interprets and talks (ADR-001).
 | M10 Language manager (detection, switching, D-8 fallback for Assamese) | Done; CS05 tier 2 pending (Gemini top-up) |
 | M11 Voice gateway, browser WebRTC, demo pages (`feat/m11-voice`) | In progress: built and in CI; owner's Hindi/English voice order and the 30-turn latency report pending |
 | M12 Reliability and failure modes (`feat/m12-reliability`, stacked on M11) | Built: fault-injection suite green; merges after M11 |
-| M13 Phone calls: Twilio for the demo, Exotel kept (`feat/m13-exotel`, stacked on M12) | Built and tested against simulated Twilio and Exotel; first live call pending the Twilio Account SID, a Twilio number and a public address |
+| M13 Phone calls: Twilio for the demo, Exotel kept (`feat/m13-exotel`, stacked on M12) | Paused: built and tested; live Twilio trial calls end before the audio stream opens (see plan) |
 | M14, M15 | Not started |
 
 ## Layout

@@ -808,6 +808,21 @@ Exotel to enable it, so the demo phone path uses Twilio:
 - **Small test change:** one gateway test measured the audio sent at a fixed 16 kHz. It now
   measures at the transport's output rate (8 kHz on a phone line). The assertion is unchanged.
 
+**Paused (2026-12-10, owner decision).** M13 is set aside to finish the other milestones first.
+Where it stands:
+- **Built and tested:** Twilio and Exotel transports, clients, consent allowlist, per-call
+  token, signatures, status dedupe, and the call page's phone button; 964 tests pass.
+- **Live Twilio (trial account):**
+  - calls are placed, and Twilio fetches our `<Connect><Stream>` instructions (HTTP 200);
+  - Twilio then ends the call about 2 s later without ever opening the media WebSocket;
+  - no error is recorded (the trial account hides Twilio's monitoring API; the per-call
+    notifications list is empty).
+- **Unresolved:** whether a trial account allows bidirectional Media Streams, and whether the
+  trial preamble's key press was given. Next step: an upgraded Twilio account, or a test with a
+  confirmed key press and a stream-free `<Pause>` instruction.
+- **Network:** this network blocks outbound port 7844, so the Cloudflare quick tunnel only runs
+  on a phone hotspot.
+
 ### M14 — Reporting and operator console (S–M) — FR-18
 
 **Scope:** `GET /campaigns/{id}/metrics` (attempts, answer rate, conversion, AOV, average SKUs per order, cross-sell acceptance, escalation rate, duration, submission failures, share of calls where the retailer got upset and share upset right after a suggestion); filters by campaign, segment, language and distributor; a call trace view (campaign → attempt → session → tool calls → order) using correlation IDs (NFR-38). Cost per order uses configured per-minute/per-token cost estimates, labelled as estimates.
