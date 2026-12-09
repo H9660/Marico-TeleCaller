@@ -6,6 +6,8 @@ docs/integrations/twilio.md and exotel.md).
 - `WS /telephony/{twilio|exotel}/stream/{session_id}/{token}`: the provider's bidirectional
   audio stream. The same VoiceSession as the browser serves it; only the transport differs.
 - `POST /telephony/{twilio|exotel}/status/{session_id}/{token}`: the provider's status report.
+- `POST /telephony/twilio/twiml/{session_id}/{token}`: the call's instructions, which Twilio
+  fetches when the call is answered.
 
 Every provider request must carry the per-call token issued for that call (403 otherwise).
 Twilio also signs its requests: with TWILIO_AUTH_TOKEN set, a Twilio status report must carry
@@ -18,7 +20,7 @@ import json
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Request, WebSocket
+from fastapi import APIRouter, Request, Response, WebSocket
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agent.orchestrator import end_on_disconnect
@@ -26,7 +28,7 @@ from app.campaigns import service as campaigns
 from app.campaigns.schemas import CallOutcome
 from app.core.errors import AppError
 from app.telephony import service as telephony
-from app.telephony.client import twilio_signature_valid
+from app.telephony.client import TwilioClient, twilio_signature_valid
 from app.voice.conversation import AgentConversation
 from app.voice.exotel import ExotelTransport
 from app.voice.gateway import VoiceSession
@@ -237,17 +239,39 @@ async def exotel_status(session_id: str, token: str, request: Request) -> dict[s
     return await _apply_status(request, session_id, token, fields.get("Status", ""))
 
 
+def _check_twilio_signature(request: Request, fields: list[tuple[str, str]]) -> None:
+    """With TWILIO_AUTH_TOKEN set, the request must carry Twilio's signature over the exact
+    URL it was given (our public address plus this path) and its form fields."""
+    settings = request.app.state.settings
+    if settings.twilio_auth_token is None:
+        return
+    url = (settings.public_base_url or "").rstrip("/") + request.url.path
+    if request.url.query:
+        url += "?" + request.url.query
+    secret = settings.twilio_auth_token.get_secret_value()
+    if not twilio_signature_valid(secret, url, fields, request.headers.get("X-Twilio-Signature")):
+        raise AppError("TELEPHONY_FORBIDDEN", "Not a valid Twilio request.", http_status=403)
+
+
+@twilio_routes.post("/twiml/{session_id}/{token}")
+async def twilio_twiml(session_id: str, token: str, request: Request) -> Response:
+    """Twilio fetches the call's instructions when the call is answered: connect its audio to
+    our WebSocket. A trial account refuses inline TwiML, hence this URL (contract note)."""
+    state = request.app.state
+    fields = await _json_or_form(request)
+    _check_twilio_signature(request, fields)
+
+    def check() -> None:
+        with state.session_factory() as session:
+            telephony.verify(session, session_id, token)  # 403 without our token
+
+    await asyncio.to_thread(check)
+    stream = telephony.stream_url(state.settings, session_id, token)
+    return Response(content=TwilioClient.twiml(stream), media_type="text/xml")
+
+
 @twilio_routes.post("/status/{session_id}/{token}")
 async def twilio_status(session_id: str, token: str, request: Request) -> dict[str, Any]:
-    settings = request.app.state.settings
     fields = await _json_or_form(request)
-    if settings.twilio_auth_token is not None:
-        # Twilio signs the exact URL it was given: our public address plus this path.
-        url = (settings.public_base_url or "").rstrip("/") + request.url.path
-        if request.url.query:
-            url += "?" + request.url.query
-        signature = request.headers.get("X-Twilio-Signature")
-        token_secret = settings.twilio_auth_token.get_secret_value()
-        if not twilio_signature_valid(token_secret, url, fields, signature):
-            raise AppError("TELEPHONY_FORBIDDEN", "Not a valid Twilio request.", http_status=403)
+    _check_twilio_signature(request, fields)
     return await _apply_status(request, session_id, token, dict(fields).get("CallStatus", ""))

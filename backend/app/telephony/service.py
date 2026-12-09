@@ -99,6 +99,16 @@ def _urls(settings: Settings, session_id: str, token: str) -> tuple[str, str]:
     return stream, f"{base}/telephony/{provider}/status/{session_id}/{token}"
 
 
+def stream_url(settings: Settings, session_id: str, token: str) -> str:
+    return _urls(settings, session_id, token)[0]
+
+
+def twiml_url(settings: Settings, session_id: str, token: str) -> str:
+    """Where Twilio fetches the call's instructions (`<Connect><Stream>` to `stream_url`)."""
+    base = (settings.public_base_url or "").rstrip("/")
+    return f"{base}/telephony/twilio/twiml/{session_id}/{token}"
+
+
 def place_call(
     session: Session, clock: Clock, settings: Settings, client: TelephonyClient, retailer_id: str
 ) -> PhoneCall:
@@ -120,12 +130,18 @@ def place_call(
         )
     token = secrets.token_urlsafe(24)
     stream_url, status_url = _urls(settings, live.session_id, token)
+    instructions = (
+        twiml_url(settings, live.session_id, token)
+        if settings.telephony_provider == "twilio"
+        else None
+    )
     call_sid = client.place_call(
         PlaceCall(
             to_number=number.get_secret_value(),
             caller_id=_caller_id(settings),
             stream_url=stream_url,
             status_callback=status_url,
+            instructions_url=instructions,
         )
     )
     campaigns.set_provider_call_id(session, live.session_id, call_sid)

@@ -28,7 +28,7 @@ must not be relied on before that.
 |---|---|
 | `To` (required) | the retailer's (consenting test) phone, E.164 |
 | `From` (required) | our Twilio number |
-| `Twiml` | the instructions inline, at most 4000 characters ("ignored" if `Url` is also given). We send `<Response><Connect><Stream url="wss://…"/></Connect></Response>`. |
+| `Url` | where Twilio fetches the call's TwiML. We serve `<Response><Connect><Stream url="wss://…"/></Connect></Response>` there. Inline `Twiml` (at most 4000 characters) is refused on a trial account; see "Measured". |
 | `StatusCallback` | our status URL. It needs a valid hostname, with no underscores. Without `StatusCallbackEvent`, "we will send the `completed` status". |
 | `StatusCallbackEvent` | `initiated`, `ringing`, `answered`, `completed`. The Call resource page says to send each in a separate parameter; a tutorial says to separate them with spaces. We send separate parameters. |
 | `StatusCallbackMethod` | `POST` (the default). |
@@ -140,6 +140,19 @@ Every message has `event`, `sequenceNumber` (a string from "1") and `streamSid`.
 - **Trial accounts:** Twilio limits trial accounts (verified numbers only, a trial message
   before the call). The pages read do not describe this, so check the account's limits before
   the first call.
+
+## Measured (live, 2026-12-10, trial account)
+- The first call request was refused with HTTP 400, error `code` 0: "Invalid or disallowed
+  parameters provided - trial accounts have limited parameter access".
+- Narrowed one parameter at a time. Refused: inline `Twiml` (even alone with `To` and `From`)
+  and `StatusCallbackMethod`. Accepted: `To`, `From`, `Url` and `StatusCallback`.
+- **Change:** the call now sends only those four. Twilio fetches the `<Connect><Stream>`
+  instructions from `https://<public>/telephony/twilio/twiml/<session>/<token>`. That endpoint
+  needs the per-call token and, with `TWILIO_AUTH_TOKEN` set, a valid signature.
+- Without `StatusCallbackEvent`, Twilio sends the `completed` callback, which carries the
+  terminal status.
+- `TimeLimit`, `Timeout` and `StatusCallbackEvent` were not tested without `Twiml`, so whether
+  a trial account accepts them is unknown. They are not sent.
 
 ## Live checks (first consented call)
 1. The API key pair is accepted on `Calls.json`, and the response shape.

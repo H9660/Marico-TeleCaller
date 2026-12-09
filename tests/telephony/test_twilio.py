@@ -22,6 +22,7 @@ CALL = PlaceCall(
     caller_id="+15550000000",
     stream_url="wss://demo.example.org/telephony/twilio/stream/S1/T1",
     status_callback="https://demo.example.org/telephony/twilio/status/S1/T1",
+    instructions_url="https://demo.example.org/telephony/twilio/twiml/S1/T1",
 )
 
 
@@ -34,7 +35,9 @@ def _client(handler):
     )
 
 
-def test_the_call_is_placed_with_connect_stream_twiml():
+def test_the_call_is_placed_with_only_the_parameters_a_trial_account_accepts():
+    """Live call, 2026-12-10: a trial account refused inline Twiml and StatusCallbackMethod
+    ("trial accounts have limited parameter access") and accepted Url + StatusCallback."""
     seen = {}
 
     def handler(request):
@@ -45,15 +48,30 @@ def test_the_call_is_placed_with_connect_stream_twiml():
     request = seen["request"]
     assert str(request.url) == "https://api.twilio.com/2010-04-01/Accounts/ACacct/Calls.json"
     assert request.headers["authorization"] == "Basic " + base64.b64encode(b"SKkey:secret").decode()
-    form = httpx.QueryParams(request.content.decode())
-    assert form["To"] == "+910000000001" and form["From"] == "+15550000000"
-    assert form["Twiml"] == (
+    form = dict(httpx.QueryParams(request.content.decode()))
+    assert form == {
+        "To": "+910000000001",
+        "From": "+15550000000",
+        "Url": "https://demo.example.org/telephony/twilio/twiml/S1/T1",
+        "StatusCallback": "https://demo.example.org/telephony/twilio/status/S1/T1",
+    }
+
+
+def test_a_twilio_call_needs_its_instructions_url():
+    from dataclasses import replace
+
+    with pytest.raises(AppError) as exc:
+        _client(lambda r: httpx.Response(201, json={"sid": "CA1"})).place_call(
+            replace(CALL, instructions_url=None)
+        )
+    assert exc.value.code == "TELEPHONY_NOT_CONFIGURED"
+
+
+def test_the_twiml_connects_the_call_to_our_stream():
+    assert TwilioClient.twiml(CALL.stream_url) == (
         '<Response><Connect><Stream url="wss://demo.example.org/telephony/twilio/stream/S1/T1"/>'
         "</Connect></Response>"
     )
-    assert "?" not in form["Twiml"]  # no query string on a Stream URL
-    assert form.get_list("StatusCallbackEvent") == ["initiated", "ringing", "answered", "completed"]
-    assert form["StatusCallback"] == CALL.status_callback and form["StatusCallbackMethod"] == "POST"
 
 
 def test_twiml_escapes_the_url():

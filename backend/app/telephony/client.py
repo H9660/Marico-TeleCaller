@@ -22,10 +22,11 @@ REQUEST_TIMEOUT_S = 15.0
 
 @dataclass(frozen=True)
 class PlaceCall:
-    to_number: str  # the retailer's (consenting test) phone: Exotel's `From`, called first
-    caller_id: str  # our ExoPhone
+    to_number: str  # the retailer's (consenting test) phone
+    caller_id: str  # our ExoPhone / Twilio number
     stream_url: str  # wss://..., with the per-call token
     status_callback: str  # https://..., with the per-call token
+    instructions_url: str | None = None  # Twilio: where it fetches the call's TwiML
     time_limit_s: int = 900
 
 
@@ -108,13 +109,18 @@ class FakeTelephonyClient:
 # --- Twilio (docs/integrations/twilio.md) -----------------------------------------------------
 
 TWILIO_API = "https://api.twilio.com/2010-04-01"
-RING_TIMEOUT_S = 30
 
 
 class TwilioClient:
-    """`POST /Accounts/{AccountSid}/Calls.json` with inline TwiML: `<Connect><Stream>` to our
-    WebSocket (bidirectional). Auth is HTTP Basic with an API key SID and secret, or the
-    Account SID and Auth Token."""
+    """`POST /Accounts/{AccountSid}/Calls.json`. Twilio fetches the call's TwiML from our
+    `Url` (`<Connect><Stream>` to our WebSocket, bidirectional). Auth is HTTP Basic with an
+    API key SID and secret, or the Account SID and Auth Token.
+
+    Only `To`, `From`, `Url` and `StatusCallback` are sent. On the first live call
+    (2026-12-10) a trial account refused inline `Twiml` and `StatusCallbackMethod` ("trial
+    accounts have limited parameter access"); `Url` was accepted. Without
+    `StatusCallbackEvent`, Twilio sends the `completed` callback, which carries the terminal
+    status: all the backend needs."""
 
     def __init__(
         self,
@@ -134,16 +140,17 @@ class TwilioClient:
         return f"<Response><Connect><Stream url={quoteattr(stream_url)}/></Connect></Response>"
 
     def place_call(self, call: PlaceCall) -> str:
+        if not call.instructions_url:
+            raise AppError(
+                "TELEPHONY_NOT_CONFIGURED",
+                "A Twilio call needs its instructions URL.",
+                http_status=503,
+            )
         form = {
             "To": call.to_number,
             "From": call.caller_id,
-            "Twiml": self.twiml(call.stream_url),
-            "Timeout": str(RING_TIMEOUT_S),
-            "TimeLimit": str(call.time_limit_s),
+            "Url": call.instructions_url,
             "StatusCallback": call.status_callback,
-            "StatusCallbackMethod": "POST",
-            # One parameter per event (Call resource): a list repeats the field.
-            "StatusCallbackEvent": ["initiated", "ringing", "answered", "completed"],
         }
         try:
             with httpx.Client(

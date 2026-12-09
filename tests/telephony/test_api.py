@@ -272,6 +272,29 @@ def test_twilio_urls_and_channels(test_settings, db_engine, committed):
         f"wss://demo.example.org/telephony/twilio/stream/{session_id}/{token}"
     )  # no query string: Twilio allows none
     assert placed.status_callback.endswith(f"/telephony/twilio/status/{session_id}/{token}")
+    assert placed.instructions_url == (
+        f"https://demo.example.org/telephony/twilio/twiml/{session_id}/{token}"
+    )
+
+
+def test_twilio_fetches_the_calls_instructions_only_with_signature_and_token(
+    test_settings, db_engine, committed
+):
+    client = FakeTelephonyClient()
+    with TestClient(_twilio_app(test_settings, db_engine, FakeLLM([]), client)) as http:
+        session_id, token = _place(http, client)
+        path = f"/telephony/twilio/twiml/{session_id}/{token}"
+        fields = {"CallSid": "CA1", "AccountSid": "ACacct", "CallStatus": "in-progress"}
+        assert http.post(path, data=fields).status_code == 403  # unsigned
+        wrong = _signed_post(http, f"/telephony/twilio/twiml/{session_id}/nope", fields)
+        assert wrong.status_code == 403  # signed, but not this call's token
+        ok = _signed_post(http, path, fields)
+    assert ok.status_code == 200 and ok.headers["content-type"].startswith("text/xml")
+    assert ok.text == (
+        "<Response><Connect><Stream url="
+        f'"wss://demo.example.org/telephony/twilio/stream/{session_id}/{token}"/>'
+        "</Connect></Response>"
+    )
 
 
 def test_twilio_status_needs_a_valid_signature_and_the_token(test_settings, db_engine, committed):
