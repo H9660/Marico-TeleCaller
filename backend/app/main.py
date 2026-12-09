@@ -18,7 +18,7 @@ from sqlalchemy import Engine
 from app.agent.language_classifier import LLMLanguageClassifier
 from app.agent.llm import LLM
 from app.agent.providers.factory import build_llm
-from app.api import calls, conversations, health, orders
+from app.api import calls, conversations, health, orders, telephony
 from app.api.orders import retry_pending_submissions_once
 from app.core.clock import Clock, SystemClock
 from app.core.config import Settings, get_settings
@@ -28,6 +28,8 @@ from app.core.logging import configure_logging
 from app.core.middleware import CorrelationIdMiddleware
 from app.language.manager import Classifier
 from app.orders.adapters import DistributorOrderAdapter, MockOrderAdapter
+from app.telephony.client import ExotelClient, TelephonyClient
+from app.telephony.service import phone_enabled
 
 STATIC_DIR = Path(__file__).with_name("static")
 
@@ -60,6 +62,17 @@ async def _retry_submissions_forever(app: FastAPI, seconds: float) -> None:
             log.exception("submission_retry_failed")
 
 
+def _telephony_client(settings: Settings) -> TelephonyClient | None:
+    if not phone_enabled(settings):
+        return None
+    return ExotelClient(
+        api_key=settings.exotel_api_key.get_secret_value(),
+        api_token=settings.exotel_api_token.get_secret_value(),
+        account_sid=settings.exotel_account_sid,
+        subdomain=settings.exotel_subdomain,
+    )
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -68,6 +81,7 @@ def create_app(
     llm: LLM | None = None,
     language_classifier: Classifier | None = None,
     order_adapter: DistributorOrderAdapter | None = None,
+    telephony_client: TelephonyClient | None = None,
     turn_timeout_seconds: float = 8.0,
     store_transcript: bool = True,
 ) -> FastAPI:
@@ -87,6 +101,8 @@ def create_app(
         LLMLanguageClassifier(build_llm(settings)) if settings.brain != "none" else None
     )
     app.state.order_adapter = order_adapter or MockOrderAdapter()
+    # Phone calls (M13): the Exotel client when its settings are present, else none.
+    app.state.telephony_client = telephony_client or _telephony_client(settings)
     app.state.turn_timeout_seconds = turn_timeout_seconds
     app.state.store_transcript = store_transcript
 
@@ -97,6 +113,8 @@ def create_app(
     app.include_router(conversations.router, prefix=API_PREFIX)
     app.include_router(calls.router, prefix=API_PREFIX)
     app.include_router(orders.router, prefix=API_PREFIX)
+    app.include_router(telephony.api, prefix=API_PREFIX)
+    app.include_router(telephony.provider)
     _include_voice(app)
 
     @app.get("/demo", include_in_schema=False)

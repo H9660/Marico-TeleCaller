@@ -362,11 +362,19 @@ def session_of_retailer_call(session: Session, session_id: str) -> tuple[str, st
 
 def start_browser_call(session: Session, clock: Clock, retailer_id: str) -> SessionView:
     """An operator starts a browser (WebRTC) call to one retailer: the demo channel (plan
-    7.0, 2026-12-09). The browser is the dialer, so the call is live at once.
+    7.0, 2026-12-09). The browser is the dialer, so the call is live at once."""
+    return start_operator_call(session, clock, retailer_id, channel="BROWSER")
 
-    Do-not-call is never overridable (FR-01). A browser call is an operator's test call: it
-    does not count toward the outreach cap (ADR-003) and is not limited by the calling
-    window or "already called today", which govern campaign dialing.
+
+def start_operator_call(
+    session: Session, clock: Clock, retailer_id: str, *, channel: str
+) -> SessionView:
+    """An operator's test call to one retailer, in the browser or by phone (M13).
+
+    Do-not-call is never overridable (FR-01). An operator's test call does not count toward
+    the outreach cap (ADR-003) and is not limited by the calling window or "already called
+    today", which govern campaign dialing. A phone call's session is live from here; if the
+    phone is never answered, `end_unanswered` closes it.
     """
     context = get_retailer_context(session, retailer_id, clock)  # RETAILER_NOT_FOUND
     if context.preferences.do_not_call:
@@ -397,7 +405,30 @@ def start_browser_call(session: Session, clock: Clock, retailer_id: str) -> Sess
     session.add(call)
     job.status = JobStatus.DONE.value
     job.attempt_id = attempt.attempt_id
-    job.note = "BROWSER_CALL"
+    job.note = f"{channel}_CALL"
     job.updated_at = now
     session.flush()
     return _session_view(call)
+
+
+def set_provider_call_id(session: Session, session_id: str, provider_call_id: str) -> None:
+    """The telephony provider's ID for the call (e.g. Exotel's CallSid), once it is placed."""
+    _load_session(session, session_id).provider_call_id = provider_call_id
+    session.flush()
+
+
+def end_unanswered(session: Session, clock: Clock, session_id: str, outcome: CallOutcome) -> bool:
+    """A placed call that never became a conversation: the phone was not answered, was busy,
+    or the call failed (M13). Only UNANSWERED or FAILED_TO_CONNECT; a session that has already
+    ended is left as it is. Returns whether it was closed now."""
+    if outcome not in (CallOutcome.UNANSWERED, CallOutcome.FAILED_TO_CONNECT):
+        raise AppError("INVALID_OUTCOME", "Not a dialing outcome.", http_status=422)
+    row = _load_session(session, session_id)
+    if row.status == "ENDED":
+        return False
+    now = clock.now()
+    row.status, row.outcome, row.ended_at = "ENDED", outcome.value, now
+    attempt = session.get(CallAttempt, row.attempt_id)
+    attempt.outcome, attempt.finished_at = outcome.value, now
+    session.flush()
+    return True

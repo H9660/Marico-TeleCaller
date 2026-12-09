@@ -67,7 +67,7 @@ class ScriptedConversation:
         self.disconnects += 1
 
 
-@pytest.fixture(params=["fake", "browser"])
+@pytest.fixture(params=["fake", "browser", "exotel"])
 def kind(request) -> str:
     if request.param == "browser":
         try:
@@ -84,6 +84,10 @@ def new_transport(kind: str = "fake"):
         from tests.voice.browser_harness import BrowserHarness
 
         return BrowserHarness()
+    if kind == "exotel":  # M13: Exotel's side simulated from its contract note
+        from tests.voice.exotel_harness import ExotelHarness
+
+        return ExotelHarness()
     return FakeTransport()
 
 

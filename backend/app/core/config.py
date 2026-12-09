@@ -59,6 +59,19 @@ class Settings(BaseSettings):
     llm_request_timeout_seconds: float = Field(default=20.0, gt=0)
 
     # --- Voice (M11, ADR-017/020) ----------------------------------------------------------
+    # Exotel phone calls (M13, docs/integrations/exotel.md). All optional: without them the
+    # phone channel is off. Keys never leave .env.
+    exotel_api_key: SecretStr | None = None
+    exotel_api_token: SecretStr | None = None
+    exotel_account_sid: str | None = None
+    exotel_subdomain: str = "api.exotel.com"  # or api.in.exotel.com (Mumbai), per the account
+    exotel_caller_id: str | None = None  # the ExoPhone
+    exotel_sample_rate: Literal[8000, 16000, 24000] = 8000
+    # D-13: the only numbers that can ever be dialled, workbook retailer ID -> consenting test
+    # phone, e.g. {"R002": "+9198XXXXXXXX"}. Never stored in the database or logged (NFR-32).
+    exotel_test_numbers: dict[str, SecretStr] = Field(default_factory=dict)
+    # The public https:// address of this app (e.g. a tunnel); Exotel connects to it.
+    public_base_url: str | None = None
     sarvam_api_key: SecretStr | None = None
     sarvam_stt_stream_type: Literal["fast", "balanced"] = "fast"
     # codemix: English words in Latin, Indic words in native script (docs/integrations/sarvam.md)

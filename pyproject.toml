@@ -14,6 +14,7 @@ dependencies = [
     "openpyxl>=3.1",
     "httpx>=0.27",  # model provider adapters (ADR-019)
     "websockets>=13",  # Sarvam streaming STT/TTS (ADR-020)
+    "python-multipart>=0.0.9",  # Exotel status callbacks are multipart by default (M13)
 ]
 
 [project.optional-dependencies]

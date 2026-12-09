@@ -198,6 +198,7 @@
         </div>
         <div class="actions">
           <button class="btn" id="voice" type="button"><span class="ico mask" style="--src:url(/static/call/icons/mic-white.svg);width:16px;height:16px"></span>Start voice call</button>
+          <button class="btn" id="phone" type="button" hidden><span class="ico mask" style="--src:url(/static/call/icons/phone-muted.svg);width:16px;height:16px"></span>Start phone call</button>
           <button class="btn" id="text" type="button"><img class="ico" src="/static/call/icons/keyboard.svg" width="16" height="16" alt="">Start text call</button>
           <button class="btn" id="hangup" type="button"><span class="ico mask" style="--src:url(/static/call/icons/phone-danger.svg);width:16px;height:16px"></span>Hang up</button>
           <button class="btn primary" id="again" type="button" hidden><img class="ico" src="/static/call/icons/mic-white.svg" width="16" height="16" alt="">Start another call</button>
@@ -290,8 +291,8 @@ const QUIET_MS = 1500, NO_AUDIO_MS = 10000, GOODBYE_MAX_MS = 60000, QUIET_LEVEL 
 const BAR_SHAPE = [4, 8, 13, 18, 13, 9, 5, 4];  // the design's sample levels
 const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-let retailers = [], selected = null, voiceEnabled = false;
-let ui = "idle";         // idle | connecting | voice | text | ended | micDenied | voiceFailed
+let retailers = [], selected = null, voiceEnabled = false, phoneRetailers = [];
+let ui = "idle";         // idle | connecting | voice | phone | text | ended | micDenied | voiceFailed
 let sessionId = null, last = null, sending = false, ending = false, detail = "";
 let pc, dc, mic, pinger, poller, connectTimer, endingTimer, clockTimer, levelTimer, startedAt;
 let audioCtx = null, micAnalyser = null, remoteAnalyser = null, lastRemoteSound = 0;
@@ -317,6 +318,8 @@ const pill = ([tone, ico, text]) => `<span class="pill ${tone}">${tinted(ico, 14
 async function loadRetailers() {
   retailers = await json(await fetch(`${api}/calls/retailers`));
   voiceEnabled = (await fetch(`${api}/voice/ice`)).ok;
+  const channels = await fetch(`${api}/calls/channels`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  phoneRetailers = channels.phone ? channels.phone_retailers || [] : [];
   const first = retailers.find((r) => r.retailer_id === "R002" && !r.do_not_call);
   if (first) choose(first, false);
   render();
@@ -384,12 +387,13 @@ $("retailerOptions").addEventListener("mousedown", (e) => {
 document.addEventListener("mousedown", (e) => { if (!e.target.closest(".picker")) closeOptions(); });
 
 // --- rendering ------------------------------------------------------------------------------
-const inCall = () => ui === "connecting" || ui === "voice" || ui === "text";
+const inCall = () => ui === "connecting" || ui === "voice" || ui === "phone" || ui === "text";
 
 function render() { renderHeader(); renderControls(); renderTranscript(last); renderSide(last); }
 
 function renderHeader() {
   const states = { connecting: ["brand", "Connecting…"], voice: ["success", "Voice connected"],
+    phone: last ? ["success", "Phone connected"] : ["brand", "Calling…"],
     text: ["brand", "Text connected"], voiceFailed: ["danger", "Voice disconnected"] };
   const [tone, text] = states[ui] || (voiceEnabled ? ["success", "Voice ready"] : ["muted", "Voice unavailable"]);
   const color = { success: "var(--success)", brand: "var(--brand-accent)", danger: "var(--danger)", muted: "var(--text-secondary)" }[tone];
@@ -398,11 +402,12 @@ function renderHeader() {
   const phases = {
     idle: selected ? ["", "Ready to call"] : ["", "Choose a retailer"], connecting: ["live", "Connecting the voice call"],
     voice: ["live", "Voice session in progress"], text: ["live", "Text session in progress"],
+    phone: ["live", last ? "Phone call in progress" : "Calling the retailer"],
     ended: [last?.outcome === "ORDER_SUBMITTED" ? "done" : "", "Session complete"],
     micDenied: ["", "Microphone access blocked"], voiceFailed: ["", "Voice connection unavailable"],
   };
   let [cls, phase] = phases[ui];
-  if ((ui === "voice" || ui === "text") && last?.notes?.some((n) => n.kind === "ESCALATED")) phase = "Escalation in progress";
+  if ((ui === "voice" || ui === "phone" || ui === "text") && last?.notes?.some((n) => n.kind === "ESCALATED")) phase = "Escalation in progress";
   $("phase").className = `phase ${cls}`; $("phase").textContent = phase;
 }
 
@@ -410,6 +415,12 @@ function renderControls() {
   const call = inCall();
   $("retailerInput").disabled = call;
   $("voice").hidden = $("text").hidden = $("hangup").hidden = ui === "ended";
+  const phoneOk = !!selected && phoneRetailers.includes(selected.retailer_id);
+  $("phone").hidden = ui === "ended" || !phoneRetailers.length;
+  $("phone").disabled = call || !phoneOk;
+  $("phone").className = `btn${$("phone").disabled ? "" : " secondary"}`;
+  $("phone").title = phoneOk ? "Calls this retailer's consenting test phone through Exotel"
+    : "Only retailers with a consenting test number can be phoned";
   $("again").hidden = ui !== "ended";
   const ready = !!selected && !call;
   $("voice").disabled = !ready || !voiceEnabled;
@@ -419,7 +430,7 @@ function renderControls() {
   $("text").className = `btn${ready || call ? " secondary" : ""}`;
   $("hangup").disabled = !call;
   $("hangup").className = `btn${call ? " danger" : ""}`;
-  $("elapsed").hidden = !(ui === "voice" || ui === "text") || !startedAt;
+  $("elapsed").hidden = !(ui === "voice" || ui === "phone" || ui === "text") || !startedAt;
   renderStrip();
 }
 
@@ -430,6 +441,9 @@ function renderStrip() {
   else if (agentSpeaking) { ico = "activity-accent"; text = "Agent speaking"; note = "Playing the agent’s reply"; bars = "remote"; }
   else if (ui === "voice" && last?.state === "PROCESSING") { ico = "dots-accent"; text = "Thinking"; note = "Checking with the backend…"; }
   else if (ui === "voice") { note = ending ? "The agent is saying goodbye…" : "Laptop microphone is on"; bars = "mic"; }
+  else if (ui === "phone" && !last) { ico = "loader"; text = "Calling"; note = detail || "The retailer's phone is ringing…"; spin = true; }
+  else if (ui === "phone" && last?.state === "PROCESSING") { ico = "dots-accent"; text = "Thinking"; note = "Checking with the backend…"; }
+  else if (ui === "phone") { note = "On the phone: the retailer hears the agent through Exotel"; }
   else if (ui === "text" && sending) { ico = "dots-accent"; text = "Thinking"; note = "Checking with the backend…"; }
   else if (ui === "text") { note = detail || "Waiting for the retailer’s text"; }
   else {
@@ -460,6 +474,7 @@ function emptyState() {
     voiceFailed: ["wifi-off", "warn", "Voice connection failed", "You can continue the demo in text mode.",
       `<button class="btn secondary" type="button" data-action="text">${icon("keyboard", 16)}Start text call</button>`],
     connecting: ["headset", "", "Connecting the call…", "The agent greets the retailer as soon as the call connects.", ""],
+    phone: ["headset", "", "Calling the retailer's phone…", "The agent greets them as soon as they answer.", ""],
   };
   const [ico, tone, title, sub, action] = states[ui] || (inCall()
     ? ["headset", "", "The agent is greeting the retailer…", "The conversation will appear here as the call progresses.", ""]
@@ -488,7 +503,7 @@ const noteRow = (n) => `<div class="row note"><span class="note-chip">${icon("in
 function renderTranscript(s) {
   const box = $("turns");
   const turns = (s?.turns || []).filter((t) => t.speaker !== "SYSTEM");
-  $("mode").textContent = { voice: "Voice mode", text: "Text mode", connecting: "Voice mode", ended: "Completed" }[ui] || "No active call";
+  $("mode").textContent = { voice: "Voice mode", phone: "Phone mode", text: "Text mode", connecting: "Voice mode", ended: "Completed" }[ui] || "No active call";
   if (!turns.length || !sessionId) {
     box.className = "turns empty"; box.innerHTML = emptyState();
   } else {
@@ -513,6 +528,7 @@ function renderTranscript(s) {
   if (!turns.length || !sessionId) { box.dataset.markup = ""; stickToBottom = true; }
   const foot = {
     voice: ["Messages appear as turns complete", "Live captions", true], connecting: ["Connecting…", "Live captions", true],
+    phone: ["Messages appear as turns complete", "Live captions", true],
     ended: [turns.length ? "Transcript saved for this session" : "No conversation", "Call ended", false],
   }[ui] || ["No conversation yet", "Waiting to start", false];
   $("composer").hidden = ui !== "text";
@@ -628,7 +644,7 @@ async function poll() {
   const res = await fetch(`${api}/conversations/${encodeURIComponent(sessionId)}/state`);
   if (!res.ok) return;  // 404 until the conversation opens
   last = await res.json();
-  if (last.ended && ui === "text") { finish("ended"); return; }
+  if (last.ended && (ui === "text" || ui === "phone")) { finish("ended"); return; }
   if (last.ended && ui === "voice" && !ending) { ending = true; releaseAfterGoodbye(); }
   render();
 }
@@ -734,6 +750,32 @@ async function startVoice() {
 
 function voiceFailed(message) { cleanup(); ui = "voiceFailed"; detail = message; render(); }
 
+async function startPhone() {
+  if (!selected || inCall()) return;
+  cleanup();
+  try {
+    const call = await json(await fetch(`${api}/calls/phone`, { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ retailer_id: selected.retailer_id }) }));
+    sessionId = call.session_id; last = null; startedAt = null; ending = false; detail = "";
+    ui = "phone"; render();
+    poller = setInterval(pollPhone, 1000);
+  } catch (e) { cleanup(); ui = "idle"; detail = `Error: ${e.message}`; render(); }
+}
+
+async function pollPhone() {  // before the conversation opens, follow the phone itself
+  if (!sessionId || ui !== "phone") return;
+  if (!last) {
+    const status = await fetch(`${api}/calls/phone/${encodeURIComponent(sessionId)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (status && status.status === "ENDED" && !status.connected) {
+      detail = { UNANSWERED: "The phone was not answered.", FAILED_TO_CONNECT: "The call could not be connected." }[status.outcome] || "The call ended.";
+      finish("ended"); return;
+    }
+    if (status && status.provider_status) setDetail(`Phone status: ${status.provider_status}`);
+  }
+  await poll();
+  if (last && !startedAt) startClock();
+}
+
 async function startText() {
   if (!selected || inCall()) return;
   cleanup();
@@ -792,11 +834,14 @@ function resetCall() { cleanup(); ui = "idle"; sessionId = null; last = null; st
 
 $("voice").onclick = () => startVoice();
 $("text").onclick = () => startText();
+$("phone").onclick = () => startPhone();
 $("hangup").onclick = async () => {
   detail = "Hung up";
   // A voice call settles itself when the connection closes; a text call is told explicitly,
   // so an order still being built is cancelled and the outcome recorded (M12).
-  if (ui === "text" && sessionId) {
+  if (ui === "phone" && sessionId) {
+    await fetch(`${api}/calls/phone/${encodeURIComponent(sessionId)}/hangup`, { method: "POST" }).catch(() => {});
+  } else if (ui === "text" && sessionId) {
     await fetch(`${api}/conversations/${encodeURIComponent(sessionId)}/hangup`, { method: "POST" }).catch(() => {});
   }
   finish("ended");

@@ -758,6 +758,40 @@ the order. Shared styles moved to `static/call/theme.css`.
 - An unsigned webhook is rejected.
 - A DND retailer can never be dialled (backend check before the provider call).
 
+**Built without a live call (2026-12-10, branch `feat/m13-exotel`, stacked on M12):**
+- **Contract note** `docs/integrations/exotel.md`, written from Exotel's official docs. Points
+  the docs leave open, or contradict each other on, are marked UNCONFIRMED, with a list of live
+  checks.
+- **`ExotelTransport`:**
+  - sample rate taken from the `start` event;
+  - 100 ms chunks, a multiple of 320 bytes, each followed by a `mark`;
+  - playback position from echoed marks, with a real-time estimate until the first echo;
+  - `clear` for barge-in; `stop` or a closed socket counts as a hang-up.
+- **`telephony` module:**
+  - `Calls/connect` with `StreamUrl` and `StreamType=bidirectional`;
+  - consent: only retailers in `EXOTEL_TEST_NUMBERS` (env only), and do-not-call is checked
+    first; both checks happen before any request to Exotel;
+  - a per-call token, stored hashed, in the stream and status URLs;
+  - status reports applied once per (call, status);
+  - unanswered calls are recorded as `UNANSWERED` or `FAILED_TO_CONNECT`; an answered call is
+    settled like any disconnect (M12).
+- **Endpoints:** `POST /api/v1/calls/phone`, `GET /api/v1/calls/phone/{id}`,
+  `POST /api/v1/calls/phone/{id}/hangup`, `GET /api/v1/calls/channels`, the stream WebSocket
+  and the status webhook. The call page gains "Start phone call".
+
+**Acceptance so far:**
+- **Met:** the M11 gateway suite passes unchanged against `ExotelTransport`, with Exotel
+  simulated from the contract note (`tests/voice/exotel_harness.py`).
+- **Met:** a replayed status report changes nothing.
+- **Met:** a status report or stream without the call's token is refused (403 / close 1008).
+- **Met:** a do-not-call retailer is never dialled.
+- **Pending a live call** (owner's credentials, AgentStream enabled, a public address): a
+  consented test call ending in an order, and barge-in latency on a phone call.
+
+**Deviation, flagged:** Exotel does not sign webhooks (contract note), so "an unsigned webhook
+is rejected" is met with a per-call secret token in the URL Exotel is given, instead of a
+signature.
+
 ### M14 — Reporting and operator console (S–M) — FR-18
 
 **Scope:** `GET /campaigns/{id}/metrics` (attempts, answer rate, conversion, AOV, average SKUs per order, cross-sell acceptance, escalation rate, duration, submission failures, share of calls where the retailer got upset and share upset right after a suggestion); filters by campaign, segment, language and distributor; a call trace view (campaign → attempt → session → tool calls → order) using correlation IDs (NFR-38). Cost per order uses configured per-minute/per-token cost estimates, labelled as estimates.

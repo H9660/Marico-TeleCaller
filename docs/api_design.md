@@ -571,6 +571,33 @@ The service shall revalidate the draft and inventory as supported,
 enforce idempotency, and return the existing result for a repeated
 idempotency key.
 
+### Phone calls through Exotel (M13)
+
+See `docs/integrations/exotel.md`. Phone numbers never appear in requests or responses; they
+live only in `EXOTEL_TEST_NUMBERS`.
+
+- `GET /api/v1/calls/channels`: `{"phone": bool, "phone_retailers": ["R002", ...]}`. Only
+  retailer IDs, never numbers.
+- `POST /api/v1/calls/phone` with `{"retailer_id": "R002"}`: 201 `{session_id, retailer_id,
+  status}`. Errors:
+  - `DO_NOT_CALL` (409) and `NOT_A_TEST_NUMBER` (403), both checked before Exotel is called;
+  - `TELEPHONY_NOT_CONFIGURED` (503);
+  - `TELEPHONY_REJECTED` (502) and `TELEPHONY_UNAVAILABLE` (503, retryable).
+
+  If Exotel refuses, no call session is left behind.
+- `GET /api/v1/calls/phone/{session_id}`: `{provider_status, status, outcome, connected}`, for
+  following a ringing phone before the conversation opens.
+- `POST /api/v1/calls/phone/{session_id}/hangup`: closes our side of the audio stream and
+  settles the call like a disconnect (M12). Idempotent.
+- `WS /telephony/exotel/stream/{session_id}/{token}`: Exotel's bidirectional audio stream. A
+  wrong token is closed with code 1008.
+- `POST /telephony/exotel/status/{session_id}/{token}`: Exotel's status report, as JSON or form.
+  - A wrong token gets 403.
+  - A repeat answers 200 and changes nothing (`"applied": false`).
+  - `busy` or `no-answer` before the audio reached us: `UNANSWERED`.
+  - `failed` or `canceled`: `FAILED_TO_CONNECT`.
+  - Any terminal status after a conversation began: settled like a disconnect.
+
 ### GET `/orders` and GET `/orders/{order_id}`
 
 Read-only, for the orders page (`/orders`, 2026-12-10). `GET /orders` lists the orders placed

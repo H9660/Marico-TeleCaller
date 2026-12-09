@@ -42,6 +42,16 @@ services:
       SLM_MODEL: ${SLM_MODEL:-}
       SLM_API_KEY: ${SLM_API_KEY:-}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      # Exotel phone calls (M13). Unset: the phone channel is off.
+      EXOTEL_API_KEY: ${EXOTEL_API_KEY:-}
+      EXOTEL_API_TOKEN: ${EXOTEL_API_TOKEN:-}
+      EXOTEL_ACCOUNT_SID: ${EXOTEL_ACCOUNT_SID:-}
+      EXOTEL_SUBDOMAIN: ${EXOTEL_SUBDOMAIN:-api.exotel.com}
+      EXOTEL_CALLER_ID: ${EXOTEL_CALLER_ID:-}
+      EXOTEL_SAMPLE_RATE: ${EXOTEL_SAMPLE_RATE:-8000}
+      EXOTEL_TEST_NUMBERS: ${EXOTEL_TEST_NUMBERS:-{}}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      SUBMISSION_RETRY_SECONDS: ${SUBMISSION_RETRY_SECONDS:-60}
       # Browser voice: Docker Desktop needs the TURN relay below (docs/integrations/webrtc.md).
       # 127.0.0.1, not localhost: avoids the IPv6 address (::1) that localhost may resolve to.
       VOICE_TURN_URL: ${VOICE_TURN_URL:-turn:127.0.0.1:3478}

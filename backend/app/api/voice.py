@@ -20,11 +20,10 @@ from pipecat.transports.smallwebrtc.request_handler import (
     SmallWebRTCRequestHandler,
 )
 
-from app.core.errors import AppError
 from app.voice.browser import BrowserTransport
 from app.voice.conversation import AgentConversation
 from app.voice.gateway import VoiceSession
-from app.voice.sarvam import SarvamSTT, SarvamTTS
+from app.voice.services import speech_services
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/voice", tags=["voice"])
@@ -32,23 +31,13 @@ CONNECT_TIMEOUT_S = 30
 
 
 def _voice(state):
-    """Per-app voice services, created on first use."""
+    """Per-app browser-call services, created on first use. Speech is shared with the phone."""
     if not hasattr(state, "voice"):
-        settings = state.settings
-        if settings.sarvam_api_key is None:
-            raise AppError(
-                "VOICE_NOT_CONFIGURED", "Voice calls need SARVAM_API_KEY.", http_status=503
-            )
-        key = settings.sarvam_api_key.get_secret_value()
+        speech = speech_services(state)  # VOICE_NOT_CONFIGURED without SARVAM_API_KEY
         state.voice = {
             "handler": SmallWebRTCRequestHandler(),
-            "stt": SarvamSTT(
-                key,
-                stream_type=settings.sarvam_stt_stream_type,
-                silence_ms=settings.sarvam_stt_silence_ms,
-                mode=settings.sarvam_stt_mode,
-            ),
-            "tts": SarvamTTS(key, model=settings.sarvam_tts_model),
+            "stt": speech.stt,
+            "tts": speech.tts,
             "calls": set(),
         }
     return state.voice

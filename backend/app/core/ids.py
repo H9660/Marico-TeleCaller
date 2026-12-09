@@ -25,6 +25,7 @@ class IdPrefix(StrEnum):
     INSIGHT = "INS"
     ESCALATION = "ESC"
     CORRELATION = "TRACE"
+    TELEPHONY_EVENT = "TEL"
 
 
 def new_id(prefix: IdPrefix) -> str:

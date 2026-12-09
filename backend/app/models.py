@@ -16,4 +16,5 @@ def load_all_models() -> None:
     import app.orders.models  # noqa: F401
     import app.retailers.models  # noqa: F401
     import app.scenarios.models  # noqa: F401
+    import app.telephony.models  # noqa: F401
     import app.voice.models  # noqa: F401
