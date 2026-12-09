@@ -28,8 +28,8 @@ from app.core.logging import configure_logging
 from app.core.middleware import CorrelationIdMiddleware
 from app.language.manager import Classifier
 from app.orders.adapters import DistributorOrderAdapter, MockOrderAdapter
-from app.telephony.client import ExotelClient, TelephonyClient
-from app.telephony.service import phone_enabled
+from app.telephony.client import ExotelClient, TelephonyClient, TwilioClient
+from app.telephony.service import phone_enabled, twilio_credentials
 
 STATIC_DIR = Path(__file__).with_name("static")
 
@@ -63,8 +63,12 @@ async def _retry_submissions_forever(app: FastAPI, seconds: float) -> None:
 
 
 def _telephony_client(settings: Settings) -> TelephonyClient | None:
+    """The configured phone provider's client, or None when its settings are incomplete."""
     if not phone_enabled(settings):
         return None
+    if settings.telephony_provider == "twilio":
+        username, password, account_sid = twilio_credentials(settings)
+        return TwilioClient(username=username, password=password, account_sid=account_sid)
     return ExotelClient(
         api_key=settings.exotel_api_key.get_secret_value(),
         api_token=settings.exotel_api_token.get_secret_value(),
@@ -114,7 +118,8 @@ def create_app(
     app.include_router(calls.router, prefix=API_PREFIX)
     app.include_router(orders.router, prefix=API_PREFIX)
     app.include_router(telephony.api, prefix=API_PREFIX)
-    app.include_router(telephony.provider)
+    app.include_router(telephony.exotel_routes)
+    app.include_router(telephony.twilio_routes)
     _include_voice(app)
 
     @app.get("/demo", include_in_schema=False)

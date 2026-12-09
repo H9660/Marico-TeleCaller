@@ -7,7 +7,7 @@ Secrets (provider API keys) are only ever read from the environment, never commi
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -59,8 +59,17 @@ class Settings(BaseSettings):
     llm_request_timeout_seconds: float = Field(default=20.0, gt=0)
 
     # --- Voice (M11, ADR-017/020) ----------------------------------------------------------
-    # Exotel phone calls (M13, docs/integrations/exotel.md). All optional: without them the
-    # phone channel is off. Keys never leave .env.
+    # Phone calls (M13). The provider: twilio (the demo, ADR-017 amendment) or exotel. Without
+    # its settings the phone channel is off. Keys never leave .env.
+    telephony_provider: Literal["twilio", "exotel"] = "twilio"
+    # Twilio (docs/integrations/twilio.md): an API key SID (SK...) with its secret, or the
+    # Account SID (AC...) with the Auth Token. The Auth Token also checks Twilio's signatures.
+    twilio_sid: str | None = None
+    twilio_client_secret: SecretStr | None = None
+    twilio_auth_token: SecretStr | None = None
+    twilio_account_sid: str | None = None  # AC...; needed when twilio_sid is an API key
+    twilio_from_number: str | None = None  # our Twilio number, E.164
+    # Exotel (docs/integrations/exotel.md).
     exotel_api_key: SecretStr | None = None
     exotel_api_token: SecretStr | None = None
     exotel_account_sid: str | None = None
@@ -77,7 +86,11 @@ class Settings(BaseSettings):
 
     # D-13: the only numbers that can ever be dialled, workbook retailer ID -> consenting test
     # phone, e.g. {"R002": "+9198XXXXXXXX"}. Never stored in the database or logged (NFR-32).
-    exotel_test_numbers: dict[str, SecretStr] = Field(default_factory=dict)
+    # Read from PHONE_TEST_NUMBERS, or the earlier name EXOTEL_TEST_NUMBERS.
+    phone_test_numbers: dict[str, SecretStr] = Field(
+        default_factory=dict,
+        validation_alias=AliasChoices("PHONE_TEST_NUMBERS", "EXOTEL_TEST_NUMBERS"),
+    )
     # The public https:// address of this app (e.g. a tunnel); Exotel connects to it.
     public_base_url: str | None = None
     sarvam_api_key: SecretStr | None = None

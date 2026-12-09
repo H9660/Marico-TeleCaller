@@ -27,8 +27,7 @@ from app.core.ids import IdPrefix, new_id
 from app.telephony.client import PlaceCall, TelephonyClient
 from app.telephony.models import TelephonyCall, TelephonyEvent
 
-PROVIDER = "EXOTEL"
-# Exotel's terminal statuses (status callback reference). busy / no-answer: never answered.
+# Terminal statuses of both providers (contract notes). busy / no-answer: never answered.
 TERMINAL = frozenset({"completed", "failed", "busy", "no-answer", "canceled"})
 NOT_ANSWERED = frozenset({"busy", "no-answer"})
 STREAMING = "streaming"  # ours: the audio stream reached us, so a conversation began
@@ -42,19 +41,40 @@ class PhoneCall:
     status: str
 
 
+def twilio_credentials(settings: Settings) -> tuple[str, str, str] | None:
+    """(username, password, account SID) for Twilio's REST API, or None if incomplete. An API
+    key (SK...) pairs with its secret and needs TWILIO_ACCOUNT_SID; an Account SID (AC...)
+    pairs with the Auth Token."""
+    sid = settings.twilio_sid or ""
+    if sid.startswith("SK") and settings.twilio_client_secret and settings.twilio_account_sid:
+        return sid, settings.twilio_client_secret.get_secret_value(), settings.twilio_account_sid
+    if sid.startswith("AC") and settings.twilio_auth_token:
+        return sid, settings.twilio_auth_token.get_secret_value(), sid
+    return None
+
+
 def phone_enabled(settings: Settings) -> bool:
+    if not settings.public_base_url:
+        return False
+    if settings.telephony_provider == "twilio":
+        return bool(twilio_credentials(settings) and settings.twilio_from_number)
     return bool(
         settings.exotel_api_key
         and settings.exotel_api_token
         and settings.exotel_account_sid
         and settings.exotel_caller_id
-        and settings.public_base_url
     )
+
+
+def _caller_id(settings: Settings) -> str:
+    if settings.telephony_provider == "twilio":
+        return settings.twilio_from_number
+    return settings.exotel_caller_id
 
 
 def callable_retailers(settings: Settings) -> list[str]:
     """Retailers with a consenting test number (IDs only: the numbers stay in settings)."""
-    return sorted(settings.exotel_test_numbers) if phone_enabled(settings) else []
+    return sorted(settings.phone_test_numbers) if phone_enabled(settings) else []
 
 
 def _hash(token: str) -> str:
@@ -62,19 +82,21 @@ def _hash(token: str) -> str:
 
 
 def _urls(settings: Settings, session_id: str, token: str) -> tuple[str, str]:
-    base = settings.public_base_url.rstrip("/")
+    """The stream and status URLs given to the provider, each carrying the call's token."""
+    base = (settings.public_base_url or "").rstrip("/")
     if not base.startswith("https://"):
         raise AppError(
             "TELEPHONY_NOT_CONFIGURED",
             "PUBLIC_BASE_URL must be an https:// address.",
             http_status=503,
         )
-    stream = "wss://" + base.removeprefix("https://")
-    rate = settings.exotel_sample_rate
-    return (
-        f"{stream}/telephony/exotel/stream/{session_id}/{token}?sample-rate={rate}",
-        f"{base}/telephony/exotel/status/{session_id}/{token}",
+    provider = settings.telephony_provider
+    stream = (
+        f"wss://{base.removeprefix('https://')}/telephony/{provider}/stream/{session_id}/{token}"
     )
+    if provider == "exotel":  # Twilio allows no query string on a stream URL
+        stream += f"?sample-rate={settings.exotel_sample_rate}"
+    return stream, f"{base}/telephony/{provider}/status/{session_id}/{token}"
 
 
 def place_call(
@@ -85,10 +107,10 @@ def place_call(
     if not phone_enabled(settings):
         raise AppError(
             "TELEPHONY_NOT_CONFIGURED",
-            "Phone calls need the Exotel settings and PUBLIC_BASE_URL.",
+            "Phone calls need the provider's settings and PUBLIC_BASE_URL.",
             http_status=503,
         )
-    number = settings.exotel_test_numbers.get(retailer_id)
+    number = settings.phone_test_numbers.get(retailer_id)
     live = campaigns.start_operator_call(session, clock, retailer_id, channel="PHONE")  # DNC
     if number is None:
         raise AppError(
@@ -101,7 +123,7 @@ def place_call(
     call_sid = client.place_call(
         PlaceCall(
             to_number=number.get_secret_value(),
-            caller_id=settings.exotel_caller_id,
+            caller_id=_caller_id(settings),
             stream_url=stream_url,
             status_callback=status_url,
         )
@@ -111,7 +133,7 @@ def place_call(
     session.add(
         TelephonyCall(
             session_id=live.session_id,
-            provider=PROVIDER,
+            provider=settings.telephony_provider.upper(),
             call_sid=call_sid,
             token_hash=_hash(token),
             status="queued",

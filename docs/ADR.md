@@ -740,6 +740,23 @@ Consequences of the choice:
 - Interruption handling must work across two transports with different playback-control semantics.
 - The framework's own agent pipeline must be deliberately left unused, so it doesn't overlap with the orchestrator.
 
+**Amendment (2026-12-10, owner decision): Twilio carries the demo's phone calls.** Exotel's
+streaming feature (AgentStream) must be enabled by Exotel, which held up the demo. Phone calls
+now go through Twilio's bidirectional Media Streams instead:
+- `<Connect><Stream>` to the same per-call WebSocket path;
+- µ-law at 8 kHz, converted to and from PCM16 in the transport;
+- Twilio signs its webhooks, and the backend checks the signatures.
+
+The decision itself is unchanged: one Voice Gateway, transports that map onto the same internal
+events, and contracts taken only from the provider's official docs
+(`docs/integrations/twilio.md`, written before the code). The Exotel transport and client stay,
+built and tested against `docs/integrations/exotel.md`, and `TELEPHONY_PROVIDER=exotel` selects
+them. Both providers share one media-stream transport base, and the same gateway test suite
+runs against each.
+
+Scale (ADR-014) and per-minute cost for production are not settled by this choice. Revisit
+before production: Exotel is India-first; Twilio is used here for the demo.
+
 ------------------------------------------------------------------------
 
 ## ADR-018: Detect retailer sentiment every turn and enforce de-escalation in the backend

@@ -18,12 +18,13 @@ TEST_PHONE = "+910000000001"  # not a real number
 
 def phone_settings(base, **overrides):
     values = dict(
+        telephony_provider="exotel",
         exotel_api_key=SecretStr("key"),
         exotel_api_token=SecretStr("token"),
         exotel_account_sid="acct",
         exotel_caller_id="08000000000",
         public_base_url="https://demo.example.org/",
-        exotel_test_numbers={"R002": SecretStr(TEST_PHONE), "R001": SecretStr(TEST_PHONE)},
+        phone_test_numbers={"R002": SecretStr(TEST_PHONE), "R001": SecretStr(TEST_PHONE)},
     )
     values.update(overrides)
     return base.model_copy(update=values)
@@ -126,7 +127,7 @@ def test_exotel_settings_read_from_the_environment(monkeypatch):
     monkeypatch.setenv("EXOTEL_TEST_NUMBERS", '{"R002": "+910000000001"}')
     settings = Settings(_env_file=None)
     assert settings.exotel_sample_rate == 16000
-    assert settings.exotel_test_numbers["R002"].get_secret_value() == "+910000000001"
+    assert settings.phone_test_numbers["R002"].get_secret_value() == "+910000000001"
     monkeypatch.setenv("EXOTEL_SAMPLE_RATE", "11025")
     with pytest.raises(ValueError):
         Settings(_env_file=None)

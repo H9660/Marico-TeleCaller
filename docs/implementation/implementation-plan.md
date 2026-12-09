@@ -792,6 +792,22 @@ the order. Shared styles moved to `static/call/theme.css`.
 is rejected" is met with a per-call secret token in the URL Exotel is given, instead of a
 signature.
 
+**Twilio added (2026-12-10, owner decision, ADR-017 amendment).** Exotel's AgentStream needed
+Exotel to enable it, so the demo phone path uses Twilio:
+- **Contract note:** `docs/integrations/twilio.md`, from the official docs.
+- **Transport:** `TwilioTransport` on a shared `MediaStreamTransport` base; µ-law conversion
+  that matches the ITU reference on all 65,536 samples.
+- **Client:** `TwilioClient` places the call with `<Connect><Stream>` TwiML.
+- **Signatures:** with `TWILIO_AUTH_TOKEN` set, a Twilio status callback must carry a valid
+  `X-Twilio-Signature` as well as the per-call token. This meets "an unsigned webhook is
+  rejected" as written.
+- **Settings:** `TELEPHONY_PROVIDER` selects the provider; `PHONE_TEST_NUMBERS` (also read as
+  `EXOTEL_TEST_NUMBERS`) is the consent list.
+- **Tests:** the M11 gateway suite runs against `twilio` as well as `exotel`, `fake` and
+  `browser`, with Twilio simulated from its contract note.
+- **Small test change:** one gateway test measured the audio sent at a fixed 16 kHz. It now
+  measures at the transport's output rate (8 kHz on a phone line). The assertion is unchanged.
+
 ### M14 — Reporting and operator console (S–M) — FR-18
 
 **Scope:** `GET /campaigns/{id}/metrics` (attempts, answer rate, conversion, AOV, average SKUs per order, cross-sell acceptance, escalation rate, duration, submission failures, share of calls where the retailer got upset and share upset right after a suggestion); filters by campaign, segment, language and distributor; a call trace view (campaign → attempt → session → tool calls → order) using correlation IDs (NFR-38). Cost per order uses configured per-minute/per-token cost estimates, labelled as estimates.

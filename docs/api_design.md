@@ -571,13 +571,16 @@ The service shall revalidate the draft and inventory as supported,
 enforce idempotency, and return the existing result for a repeated
 idempotency key.
 
-### Phone calls through Exotel (M13)
+### Phone calls through Twilio or Exotel (M13)
 
-See `docs/integrations/exotel.md`. Phone numbers never appear in requests or responses; they
-live only in `EXOTEL_TEST_NUMBERS`.
+See `docs/integrations/twilio.md` (the demo provider) and `exotel.md`; `TELEPHONY_PROVIDER`
+selects one. The provider path segment below is `twilio` or `exotel`. Phone numbers never
+appear in requests or responses; they live only in `PHONE_TEST_NUMBERS`. With
+`TWILIO_AUTH_TOKEN` set, a Twilio status callback must also carry a valid `X-Twilio-Signature`
+(403 otherwise).
 
-- `GET /api/v1/calls/channels`: `{"phone": bool, "phone_retailers": ["R002", ...]}`. Only
-  retailer IDs, never numbers.
+- `GET /api/v1/calls/channels`: `{"phone": bool, "phone_retailers": ["R002", ...],
+  "phone_provider": "twilio" | "exotel" | null}`. Only retailer IDs, never numbers.
 - `POST /api/v1/calls/phone` with `{"retailer_id": "R002"}`: 201 `{session_id, retailer_id,
   status}`. Errors:
   - `DO_NOT_CALL` (409) and `NOT_A_TEST_NUMBER` (403), both checked before Exotel is called;
@@ -589,9 +592,9 @@ live only in `EXOTEL_TEST_NUMBERS`.
   following a ringing phone before the conversation opens.
 - `POST /api/v1/calls/phone/{session_id}/hangup`: closes our side of the audio stream and
   settles the call like a disconnect (M12). Idempotent.
-- `WS /telephony/exotel/stream/{session_id}/{token}`: Exotel's bidirectional audio stream. A
+- `WS /telephony/{provider}/stream/{session_id}/{token}`: the provider's bidirectional audio stream. A
   wrong token is closed with code 1008.
-- `POST /telephony/exotel/status/{session_id}/{token}`: Exotel's status report, as JSON or form.
+- `POST /telephony/{provider}/status/{session_id}/{token}`: the provider's status report, as JSON or form.
   - A wrong token gets 403.
   - A repeat answers 200 and changes nothing (`"applied": false`).
   - `busy` or `no-answer` before the audio reached us: `UNANSWERED`.

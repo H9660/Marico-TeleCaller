@@ -54,7 +54,7 @@ def test_channels_show_phone_and_retailer_ids_but_never_numbers(
 ):
     with TestClient(_app(test_settings, db_engine, FakeLLM([]), FakeTelephonyClient())) as http:
         body = http.get("/api/v1/calls/channels").json()
-    assert body == {"phone": True, "phone_retailers": ["R001", "R002"]}
+    assert body == {"phone": True, "phone_retailers": ["R001", "R002"], "phone_provider": "exotel"}
     assert "+91" not in json.dumps(body)
 
 
@@ -219,3 +219,131 @@ def test_the_page_can_follow_a_ringing_phone_and_hang_it_up(test_settings, db_en
         assert (hung["outcome"], again["outcome"]) == ("DISCONNECTED", None)
         assert http.get("/api/v1/calls/phone/SESSION_NONE").status_code == 404
         assert http.post("/api/v1/calls/phone/SESSION_NONE/hangup").status_code == 404
+
+
+# --- Twilio (the demo provider, ADR-017 amendment) -----------------------------------------
+
+
+def _twilio_app(test_settings, db_engine, llm, client):
+    settings = test_settings.model_copy(
+        update={
+            "telephony_provider": "twilio",
+            "twilio_sid": "SKkey",
+            "twilio_client_secret": SecretStr("secret"),
+            "twilio_account_sid": "ACacct",
+            "twilio_auth_token": SecretStr("authtoken"),
+            "twilio_from_number": "+15550000000",
+            "public_base_url": "https://demo.example.org",
+            "phone_test_numbers": {"R002": SecretStr("+910000000001")},
+            "sarvam_api_key": SecretStr("sarvam"),
+        }
+    )
+    app = create_app(
+        settings,
+        clock=at(18),
+        engine=db_engine,
+        llm=llm,
+        telephony_client=client,
+        turn_timeout_seconds=5.0,
+    )
+    app.state.speech = SpeechServices(stt=FakeSTT([]), tts=FakeTTS(seconds_per_char=0.001))
+    return app
+
+
+def _signed_post(http, path, fields, token="authtoken"):
+    from app.telephony.client import twilio_signature
+
+    signature = twilio_signature(token, "https://demo.example.org" + path, list(fields.items()))
+    return http.post(path, data=fields, headers={"X-Twilio-Signature": signature})
+
+
+def test_twilio_urls_and_channels(test_settings, db_engine, committed):
+    client = FakeTelephonyClient()
+    with TestClient(_twilio_app(test_settings, db_engine, FakeLLM([]), client)) as http:
+        assert http.get("/api/v1/calls/channels").json() == {
+            "phone": True,
+            "phone_retailers": ["R002"],
+            "phone_provider": "twilio",
+        }
+        session_id, token = _place(http, client)
+    placed = client.placed[-1]
+    assert placed.caller_id == "+15550000000"
+    assert placed.stream_url == (
+        f"wss://demo.example.org/telephony/twilio/stream/{session_id}/{token}"
+    )  # no query string: Twilio allows none
+    assert placed.status_callback.endswith(f"/telephony/twilio/status/{session_id}/{token}")
+
+
+def test_twilio_status_needs_a_valid_signature_and_the_token(test_settings, db_engine, committed):
+    client = FakeTelephonyClient()
+    with TestClient(_twilio_app(test_settings, db_engine, FakeLLM([]), client)) as http:
+        session_id, token = _place(http, client)
+        path = f"/telephony/twilio/status/{session_id}/{token}"
+        fields = {"CallSid": "CA1", "AccountSid": "ACacct", "CallStatus": "busy"}
+        assert http.post(path, data=fields).status_code == 403  # unsigned
+        forged = http.post(path, data=fields, headers={"X-Twilio-Signature": "AAAA"})
+        assert forged.status_code == 403
+        wrong_token = _signed_post(http, f"/telephony/twilio/status/{session_id}/x", fields)
+        assert wrong_token.status_code == 403  # signed, but not our call's token
+        first = _signed_post(http, path, fields).json()
+        again = _signed_post(http, path, fields).json()
+    assert (first["applied"], again["applied"]) == (True, False)
+    call = _session(committed, session_id)
+    assert (call.status, call.outcome) == ("ENDED", "UNANSWERED")
+
+
+def test_a_twilio_phone_call_is_greeted_in_mulaw_and_settled_on_stop(
+    test_settings, db_engine, committed
+):
+    client = FakeTelephonyClient()
+    llm = FakeLLM([Reply("Namaste ji, main Marico se bol rahi hoon.")])
+    with TestClient(_twilio_app(test_settings, db_engine, llm, client)) as http:
+        session_id, token = _place(http, client)
+        with http.websocket_connect(f"/telephony/twilio/stream/{session_id}/{token}") as ws:
+            ws.send_text(json.dumps({"event": "connected", "protocol": "Call", "version": "1.0.0"}))
+            ws.send_text(
+                json.dumps(
+                    {
+                        "event": "start",
+                        "sequenceNumber": "1",
+                        "streamSid": "MZ1",
+                        "start": {
+                            "streamSid": "MZ1",
+                            "accountSid": "ACacct",
+                            "callSid": "FAKECALL0001",
+                            "tracks": ["inbound"],
+                            "customParameters": {},
+                            "mediaFormat": {
+                                "encoding": "audio/x-mulaw",
+                                "sampleRate": 8000,
+                                "channels": 1,
+                            },
+                        },
+                    }
+                )
+            )
+            first = json.loads(ws.receive_text())
+            assert first["event"] == "media" and first["streamSid"] == "MZ1"
+            import base64
+
+            assert len(base64.b64decode(first["media"]["payload"])) == 800  # 100 ms of µ-law
+            ws.send_text(
+                json.dumps(
+                    {
+                        "event": "stop",
+                        "sequenceNumber": "9",
+                        "streamSid": "MZ1",
+                        "stop": {"accountSid": "ACacct", "callSid": "FAKECALL0001"},
+                    }
+                )
+            )
+            with pytest.raises(WebSocketDisconnect):
+                while True:
+                    ws.receive_text()
+    with committed() as s:
+        call = s.get(CallSession, session_id)
+        assert (call.status, call.outcome) == ("ENDED", "DISCONNECTED")
+        transports = set(
+            s.scalars(select(VoiceTurn.transport).where(VoiceTurn.session_id == session_id))
+        )
+        assert transports == {"TWILIO"}

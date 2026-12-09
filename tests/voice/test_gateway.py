@@ -67,7 +67,7 @@ class ScriptedConversation:
         self.disconnects += 1
 
 
-@pytest.fixture(params=["fake", "browser", "exotel"])
+@pytest.fixture(params=["fake", "browser", "exotel", "twilio"])
 def kind(request) -> str:
     if request.param == "browser":
         try:
@@ -88,6 +88,10 @@ def new_transport(kind: str = "fake"):
         from tests.voice.exotel_harness import ExotelHarness
 
         return ExotelHarness()
+    if kind == "twilio":  # M13: Twilio's side simulated from its contract note
+        from tests.voice.twilio_harness import TwilioHarness
+
+        return TwilioHarness()
     return FakeTransport()
 
 
@@ -154,7 +158,8 @@ def test_a_greeting_and_a_reply_are_spoken_in_full_and_timed(kind):
         ["Namaste ji, main Marico se bol rahi hoon."],
         ["Ji, Parachute 500 ml mil jayega."],
     ]
-    sent = sum(duration(pcm, RATE) for pcm in transport.sent)
+    # At the transport's own rate: a phone line is 8 kHz (M13), the others 16 kHz.
+    sent = sum(duration(pcm, transport.output_rate) for pcm in transport.sent)
     assert sent == pytest.approx(transport.played_seconds(), abs=0.01)  # all of it was played
     opening, reply = session.timings
     assert opening.opening and opening.turn_no == 1 and opening.sentences_heard == 1

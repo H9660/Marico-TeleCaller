@@ -1,12 +1,17 @@
-"""Exotel REST client: places an outbound call that streams to our WebSocket (M13).
+"""Phone provider REST clients (M13): Exotel and Twilio place an outbound call that streams
+its audio to our WebSocket.
 
 Written from the contract note (docs/integrations/exotel.md): `POST /v1/Accounts/<sid>/Calls/
 connect` with HTTP Basic auth, form-encoded, `StreamUrl` + `StreamType=bidirectional`. Nothing
 here logs the keys, the phone numbers or the URLs (they carry a per-call token).
 """
 
+import base64
+import hashlib
+import hmac
 from dataclasses import dataclass, field
 from typing import Protocol
+from xml.sax.saxutils import quoteattr
 
 import httpx
 
@@ -98,3 +103,88 @@ class FakeTelephonyClient:
             raise self.fail
         self.placed.append(call)
         return f"FAKECALL{len(self.placed):04d}"
+
+
+# --- Twilio (docs/integrations/twilio.md) -----------------------------------------------------
+
+TWILIO_API = "https://api.twilio.com/2010-04-01"
+RING_TIMEOUT_S = 30
+
+
+class TwilioClient:
+    """`POST /Accounts/{AccountSid}/Calls.json` with inline TwiML: `<Connect><Stream>` to our
+    WebSocket (bidirectional). Auth is HTTP Basic with an API key SID and secret, or the
+    Account SID and Auth Token."""
+
+    def __init__(
+        self,
+        *,
+        username: str,
+        password: str,
+        account_sid: str,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self._auth = (username, password)
+        self._url = f"{TWILIO_API}/Accounts/{account_sid}/Calls.json"
+        self._transport = transport
+
+    @staticmethod
+    def twiml(stream_url: str) -> str:
+        # No query string on a <Stream> URL (contract note): the token is in the path.
+        return f"<Response><Connect><Stream url={quoteattr(stream_url)}/></Connect></Response>"
+
+    def place_call(self, call: PlaceCall) -> str:
+        form = {
+            "To": call.to_number,
+            "From": call.caller_id,
+            "Twiml": self.twiml(call.stream_url),
+            "Timeout": str(RING_TIMEOUT_S),
+            "TimeLimit": str(call.time_limit_s),
+            "StatusCallback": call.status_callback,
+            "StatusCallbackMethod": "POST",
+            # One parameter per event (Call resource): a list repeats the field.
+            "StatusCallbackEvent": ["initiated", "ringing", "answered", "completed"],
+        }
+        try:
+            with httpx.Client(
+                auth=self._auth, timeout=REQUEST_TIMEOUT_S, transport=self._transport
+            ) as client:
+                response = client.post(self._url, data=form)
+        except httpx.HTTPError as exc:
+            raise AppError(
+                "TELEPHONY_UNAVAILABLE",
+                "The phone service did not respond.",
+                http_status=503,
+                retryable=True,
+            ) from exc
+        if response.status_code >= 400:
+            raise AppError(  # Twilio's body is not kept: it may echo the numbers
+                "TELEPHONY_REJECTED",
+                f"The phone service refused the call (HTTP {response.status_code}).",
+                http_status=502,
+                retryable=response.status_code == 429 or response.status_code >= 500,
+                details={"provider_status": response.status_code},
+            )
+        sid = response.json().get("sid")
+        if not sid:
+            raise AppError(
+                "TELEPHONY_REJECTED", "The phone service gave no call ID.", http_status=502
+            )
+        return sid
+
+
+def twilio_signature(auth_token: str, url: str, params: list[tuple[str, str]]) -> str:
+    """X-Twilio-Signature for a form POST: HMAC-SHA1, keyed with the Auth Token, of the full
+    URL followed by every parameter's name and value, sorted by name, with no delimiters;
+    base64 (Twilio's security docs)."""
+    data = url + "".join(name + value for name, value in sorted(params))
+    digest = hmac.new(auth_token.encode(), data.encode(), hashlib.sha1).digest()
+    return base64.b64encode(digest).decode()
+
+
+def twilio_signature_valid(
+    auth_token: str, url: str, params: list[tuple[str, str]], signature: str | None
+) -> bool:
+    if not signature:
+        return False
+    return hmac.compare_digest(twilio_signature(auth_token, url, params), signature)

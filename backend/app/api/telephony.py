@@ -1,14 +1,16 @@
-"""Phone calls through Exotel (M13, ADR-014; contract note docs/integrations/exotel.md).
+"""Phone calls through Twilio or Exotel (M13, ADR-017 amendment; contract notes
+docs/integrations/twilio.md and exotel.md).
 
 - `POST /api/v1/calls/phone`: call a retailer's consenting test phone (D-13).
 - `GET /api/v1/calls/channels`: which channels this app can use, for the demo page.
-- `WS /telephony/exotel/stream/{session_id}/{token}`: Exotel's bidirectional audio stream.
-  The same VoiceSession as the browser serves it; only the transport differs.
-- `POST /telephony/exotel/status/{session_id}/{token}`: Exotel's status report for the call.
+- `WS /telephony/{twilio|exotel}/stream/{session_id}/{token}`: the provider's bidirectional
+  audio stream. The same VoiceSession as the browser serves it; only the transport differs.
+- `POST /telephony/{twilio|exotel}/status/{session_id}/{token}`: the provider's status report.
 
-Exotel does not sign its requests, so the per-call token in both paths is the check: a request
-without the token issued for that call is refused (403), and a repeated status report changes
-nothing. Phone numbers and tokens are never logged.
+Every provider request must carry the per-call token issued for that call (403 otherwise).
+Twilio also signs its requests: with TWILIO_AUTH_TOKEN set, a Twilio status report must carry
+a valid X-Twilio-Signature too. A repeated status report changes nothing. Phone numbers and
+tokens are never logged.
 """
 
 import asyncio
@@ -24,14 +26,18 @@ from app.campaigns import service as campaigns
 from app.campaigns.schemas import CallOutcome
 from app.core.errors import AppError
 from app.telephony import service as telephony
+from app.telephony.client import twilio_signature_valid
 from app.voice.conversation import AgentConversation
-from app.voice.exotel import ExotelProtocolError, ExotelTransport
+from app.voice.exotel import ExotelTransport
 from app.voice.gateway import VoiceSession
+from app.voice.media_stream import MediaStreamError, MediaStreamTransport
 from app.voice.services import speech_services
+from app.voice.twilio import TwilioTransport
 
 log = logging.getLogger(__name__)
 api = APIRouter(prefix="/calls", tags=["calls"])
-provider = APIRouter(prefix="/telephony/exotel", tags=["telephony"], include_in_schema=False)
+exotel_routes = APIRouter(prefix="/telephony/exotel", tags=["telephony"], include_in_schema=False)
+twilio_routes = APIRouter(prefix="/telephony/twilio", tags=["telephony"], include_in_schema=False)
 
 
 class PhoneCallRequest(BaseModel):
@@ -48,13 +54,14 @@ class PhoneCallResponse(BaseModel):
 
 @api.get("/channels")
 def channels(request: Request) -> dict[str, Any]:
-    """What the demo page may offer. Phone needs Exotel settings, a public address, Sarvam
+    """What the demo page may offer. Phone needs the provider's settings, a public address, Sarvam
     and at least one consenting test number; only the retailer IDs are shown, never numbers."""
     settings = request.app.state.settings
     retailers = telephony.callable_retailers(settings)
     return {
         "phone": bool(retailers) and settings.sarvam_api_key is not None,
         "phone_retailers": retailers,
+        "phone_provider": settings.telephony_provider if retailers else None,
     }
 
 
@@ -64,7 +71,7 @@ def place_phone_call(body: PhoneCallRequest, request: Request) -> PhoneCallRespo
     if state.telephony_client is None:
         raise AppError(
             "TELEPHONY_NOT_CONFIGURED",
-            "Phone calls need the Exotel settings and PUBLIC_BASE_URL.",
+            "Phone calls need the provider's settings and PUBLIC_BASE_URL.",
             http_status=503,
         )
     with state.session_factory() as session, session.begin():
@@ -108,15 +115,16 @@ async def hang_up_phone(session_id: str, request: Request) -> dict[str, Any]:
     return {"session_id": session_id, "outcome": await asyncio.to_thread(settle)}
 
 
-def _streams(state) -> dict[str, ExotelTransport]:
+def _streams(state) -> dict[str, MediaStreamTransport]:
     """Live phone streams by call session, so the operator can hang one up."""
     if not hasattr(state, "phone_streams"):
         state.phone_streams = {}
     return state.phone_streams
 
 
-@provider.websocket("/stream/{session_id}/{token}")
-async def exotel_stream(websocket: WebSocket, session_id: str, token: str) -> None:
+async def _serve_stream(
+    websocket: WebSocket, session_id: str, token: str, transport: MediaStreamTransport, name: str
+) -> None:
     state = websocket.app.state
 
     def check() -> None:
@@ -136,7 +144,6 @@ async def exotel_stream(websocket: WebSocket, session_id: str, token: str) -> No
         await websocket.close(code=1008)
         return
     await websocket.accept()
-    transport = ExotelTransport(websocket)
     conversation = AgentConversation(
         session_factory=state.session_factory,
         clock=state.clock,
@@ -146,13 +153,13 @@ async def exotel_stream(websocket: WebSocket, session_id: str, token: str) -> No
         timeout_seconds=state.turn_timeout_seconds,
         store_transcript=state.store_transcript,
         classify=state.language_classifier,
-        transport_name="EXOTEL",
+        transport_name=name,
     )
     try:
         await transport.start()
         await asyncio.to_thread(streaming)
         language = await asyncio.to_thread(conversation.starting_language)
-    except (ExotelProtocolError, TimeoutError, AppError, ValueError) as exc:
+    except (MediaStreamError, TimeoutError, AppError, ValueError) as exc:
         log.warning("telephony_stream_not_started", extra={"error": type(exc).__name__})
         await transport.close()
         await conversation.disconnected()
@@ -175,23 +182,31 @@ async def exotel_stream(websocket: WebSocket, session_id: str, token: str) -> No
         _streams(state).pop(session_id, None)
 
 
-async def _report(request: Request) -> dict[str, Any]:
-    """Exotel sends JSON when asked (we ask), else multipart or urlencoded form."""
+@exotel_routes.websocket("/stream/{session_id}/{token}")
+async def exotel_stream(websocket: WebSocket, session_id: str, token: str) -> None:
+    await _serve_stream(websocket, session_id, token, ExotelTransport(websocket), "EXOTEL")
+
+
+@twilio_routes.websocket("/stream/{session_id}/{token}")
+async def twilio_stream(websocket: WebSocket, session_id: str, token: str) -> None:
+    await _serve_stream(websocket, session_id, token, TwilioTransport(websocket), "TWILIO")
+
+
+async def _json_or_form(request: Request) -> list[tuple[str, str]]:
+    """The report's fields as (name, value) pairs, from JSON or a form (either provider)."""
     if "json" in request.headers.get("content-type", ""):
         try:
             body = await request.json()
         except (ValueError, json.JSONDecodeError):
-            return {}
-        return body if isinstance(body, dict) else {}
+            return []
+        return [(str(k), str(v)) for k, v in body.items()] if isinstance(body, dict) else []
     form = await request.form()
-    return {key: form.get(key) for key in form}
+    return [(key, str(value)) for key, value in form.multi_items()]
 
 
-@provider.post("/status/{session_id}/{token}")
-async def exotel_status(session_id: str, token: str, request: Request) -> dict[str, Any]:
+async def _apply_status(request: Request, session_id: str, token: str, status: str) -> dict:
     state = request.app.state
-    report = await _report(request)
-    status = str(report.get("Status") or report.get("CallStatus") or "").strip().lower()
+    status = status.strip().lower()
 
     def apply() -> bool:
         with state.session_factory() as session, session.begin():
@@ -213,4 +228,26 @@ async def exotel_status(session_id: str, token: str, request: Request) -> dict[s
             return True
 
     applied = await asyncio.to_thread(apply)
-    return {"ok": True, "applied": applied}  # always 200 for a valid call (contract note)
+    return {"ok": True, "applied": applied}  # 200 for a valid call (contract notes)
+
+
+@exotel_routes.post("/status/{session_id}/{token}")
+async def exotel_status(session_id: str, token: str, request: Request) -> dict[str, Any]:
+    fields = dict(await _json_or_form(request))
+    return await _apply_status(request, session_id, token, fields.get("Status", ""))
+
+
+@twilio_routes.post("/status/{session_id}/{token}")
+async def twilio_status(session_id: str, token: str, request: Request) -> dict[str, Any]:
+    settings = request.app.state.settings
+    fields = await _json_or_form(request)
+    if settings.twilio_auth_token is not None:
+        # Twilio signs the exact URL it was given: our public address plus this path.
+        url = (settings.public_base_url or "").rstrip("/") + request.url.path
+        if request.url.query:
+            url += "?" + request.url.query
+        signature = request.headers.get("X-Twilio-Signature")
+        token_secret = settings.twilio_auth_token.get_secret_value()
+        if not twilio_signature_valid(token_secret, url, fields, signature):
+            raise AppError("TELEPHONY_FORBIDDEN", "Not a valid Twilio request.", http_status=403)
+    return await _apply_status(request, session_id, token, dict(fields).get("CallStatus", ""))
