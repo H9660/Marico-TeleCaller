@@ -34,7 +34,7 @@ no partial transcripts, so it is not used.
 | `silence_duration_ms` | default 1000 | end-of-turn silence. Directly adds to response time; tune in M11 |
 | `threshold`, `prefix_padding_ms`, `min_speech_duration_ms` | defaults (0.3, 300, 250) | VAD tuning |
 | `keyterms` | product names (later) | JSON array string, up to 50 items of 64 chars. Could help SKU names |
-| `mode` | `transcribe` | also `translate`, `verbatim`, `translit`, `codemix` (final transcript only) |
+| `mode` | `codemix` (since 2026-12-09) | applies to the **final** transcript only; partials are plain transcription. `transcribe`: native script, "English words use native script". `codemix`: "English words in English and Indic words in native script" (example `मेरा phone number है 9840950950`). `translit`: Latin only. `translate`: English. `verbatim`: no normalisation. Output for fully English speech with `hi-IN` is not documented: measured live. |
 
 **Client → server** (JSON, `event` field):
 - `{"event": "audio_input", "audio": "<base64 PCM>"}`: send ~100 ms frames. Frames over
@@ -205,6 +205,16 @@ voice other than the agent's) were fed at real-time pace with `fast`, 600 ms sil
 **Not measured yet:** behaviour on real noisy speech; mu-law at 8 kHz (S3 decides the Exotel
 format); `language_code=auto` on code-mixed speech (M11 keeps a fixed code per socket and
 reopens it on a language switch, because the `config.update` payload is not in the docs read).
+
+## First live browser call (2026-12-09)
+
+- With `mode=transcribe` and `hi-IN`, Sarvam returned Hindi in Devanagari ("हाँ ठीक है, कन्फर्म कर दीजिए")
+  and **English speech in Devanagari too** ("हाउ मेनी लैंग्वेजेस कैन यू स्पीक?"). Two consequences:
+  - The backend's word lists were romanised only, so no Devanagari yes was recognised and the
+    order could not be confirmed. Fixed: Devanagari forms in the sentiment and language lexicons,
+    plus spelling folding (nukta, chandrabindu, danda).
+  - English was detected as Hindi. Fixed: `mode=codemix`, so English words come back in Latin.
+- Interrupting the agent (barge-in) worked.
 
 ## Sources (read 2026-12-08)
 - https://docs.sarvam.ai/api/getting-started/pricing

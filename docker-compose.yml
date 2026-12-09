@@ -43,7 +43,8 @@ services:
       SLM_API_KEY: ${SLM_API_KEY:-}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       # Browser voice: Docker Desktop needs the TURN relay below (docs/integrations/webrtc.md).
-      VOICE_TURN_URL: ${VOICE_TURN_URL:-turn:localhost:3478}
+      # 127.0.0.1, not localhost: avoids the IPv6 address (::1) that localhost may resolve to.
+      VOICE_TURN_URL: ${VOICE_TURN_URL:-turn:127.0.0.1:3478}
       VOICE_TURN_USERNAME: ${VOICE_TURN_USERNAME:-marico}
       VOICE_TURN_PASSWORD: ${VOICE_TURN_PASSWORD:-marico-dev-only}
       VOICE_RELAY_ONLY: ${VOICE_RELAY_ONLY:-true}

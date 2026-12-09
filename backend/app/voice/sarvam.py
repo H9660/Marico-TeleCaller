@@ -182,8 +182,12 @@ class SarvamSTT:
         sample_rate: int = 16000,
         stream_type: str = "fast",
         silence_ms: int = 600,
+        mode: str = "codemix",
         url: str = STT_URL,
     ) -> None:
+        """`mode="codemix"`: English words come back in Latin script and Indic words in their own
+        script ("मेरा phone number है"). With `transcribe`, English speech came back in Devanagari
+        and was detected as Hindi (M11 live call, 2026-12-09; docs/integrations/sarvam.md)."""
         self._key = api_key
         self.sample_rate = sample_rate
         self._query = {
@@ -193,7 +197,7 @@ class SarvamSTT:
             "encoding": "linear16",
             "sample_rate": str(sample_rate),
             "silence_duration_ms": str(silence_ms),
-            "mode": "transcribe",
+            "mode": mode,
         }
         self._url = url
 

@@ -119,7 +119,10 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const api = "/api/v1";
-let retailers = [], sessionId = null, mode = null, pc, dc, mic, pinger, poller, voiceEnabled = false;
+let retailers = [], sessionId = null, mode = null, pc, dc, mic, pinger, poller, connectTimer, voiceEnabled = false;
+let endingTimer = null;
+const GOODBYE_MS = 6000;   // let the agent's goodbye finish playing before releasing the call
+const CONNECT_MS = 20000;  // give up on a voice connection that never comes up
 
 function setStatus(text) { $("status").textContent = text; }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -170,8 +173,11 @@ function render(s) {
     $("outcome").classList.add("show");
     $("outcomeValue").innerHTML = pill(s.outcome);
     $("orderId").textContent = s.order_id || "none";
-    setStatus("The agent ended the call.");
-    if (mode === "text") finish();
+    if (mode === "text") { setStatus("The agent ended the call."); finish(); }
+    else if (mode === "voice" && !endingTimer) {
+      setStatus("The agent ended the call.");
+      endingTimer = setTimeout(() => { finish(); setStatus("The agent ended the call."); }, GOODBYE_MS);
+    }
   }
 }
 
@@ -208,21 +214,45 @@ async function startVoice() {
   dc = pc.createDataChannel("app");
   pc.ontrack = (e) => { $("remote").srcObject = e.streams[0] || new MediaStream([e.track]); };
   pc.onconnectionstatechange = () => {
-    const st = pc.connectionState;
-    setStatus(st === "connected" ? "Connected. Speak Hindi or English; you can interrupt the agent." : `Connection: ${st}`);
+    const st = pc && pc.connectionState;
+    if (st === "connected") {
+      clearTimeout(connectTimer);
+      setStatus("Connected. Speak naturally; you can interrupt the agent.");
+    } else if (st === "failed") {
+      fail("The voice connection failed. Try again, or use Start text call.");
+    } else if (st) {
+      setStatus(`Connection: ${st}`);
+    }
   };
   dc.onopen = () => { pinger = setInterval(() => dc.readyState === "open" && dc.send("ping: " + Date.now()), 1000); };
   await pc.setLocalDescription(await pc.createOffer());
-  await Promise.race([
-    new Promise((r) => { if (pc.iceGatheringState === "complete") r(); pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && r(); }),
-    new Promise((r) => setTimeout(r, 2000)),
-  ]);
+  setStatus("Finding a route for the audio…");
+  // Candidates go with the offer (no trickle). Send once a relay address is known, plus a
+  // short grace for its siblings; give up after 5 s. Waiting for "complete" can take seconds.
+  await new Promise((resolve) => {
+    const giveUp = setTimeout(resolve, 5000);
+    const done = () => { clearTimeout(giveUp); resolve(); };
+    pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && done();
+    pc.onicecandidate = (e) => {
+      if (e.candidate && / typ relay /.test(e.candidate.candidate)) setTimeout(done, 300);
+    };
+    if (pc.iceGatheringState === "complete") done();
+  });
+  if (ice.relayOnly && !/ typ relay /.test(pc.localDescription.sdp)) {
+    throw new Error("could not reach the audio relay (TURN). Check that the turn service is running, then try again.");
+  }
+  setStatus("Connecting the call…");
   const answer = await json(await fetch(`${api}/voice/${encodeURIComponent(sessionId)}/offer`, { method: "POST",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdp: pc.localDescription.sdp, type: pc.localDescription.type }) }));
   await pc.setRemoteDescription({ sdp: answer.sdp, type: answer.type });
   mode = "voice";
   poller = setInterval(poll, 800);
+  connectTimer = setTimeout(() => {
+    if (pc && pc.connectionState !== "connected") fail("The voice call did not connect. Try again, or use Start text call.");
+  }, CONNECT_MS);
 }
+
+function fail(message) { finish(); setStatus(message); }
 
 async function startText() {
   busy(true);
@@ -253,7 +283,8 @@ async function sendTurn(ev) {
 }
 
 function finish() {
-  clearInterval(pinger); clearInterval(poller);
+  clearInterval(pinger); clearInterval(poller); clearTimeout(connectTimer); clearTimeout(endingTimer);
+  endingTimer = null;
   if (mic) mic.getTracks().forEach((t) => t.stop());
   if (pc) pc.close();
   pc = dc = mic = null; mode = null;

@@ -58,12 +58,14 @@ class Settings(BaseSettings):
     # --- Voice (M11, ADR-017/020) ----------------------------------------------------------
     sarvam_api_key: SecretStr | None = None
     sarvam_stt_stream_type: Literal["fast", "balanced"] = "fast"
+    # codemix: English words in Latin, Indic words in native script (docs/integrations/sarvam.md)
+    sarvam_stt_mode: Literal["codemix", "transcribe"] = "codemix"
     # End-of-turn silence: added straight to response time; S2 suggests 500-700 ms.
     sarvam_stt_silence_ms: int = Field(default=600, ge=200, le=2000)
     sarvam_tts_model: str = "bulbul:v4-flash"
     # Browser WebRTC (ADR-017 amendment). A TURN relay is needed for Docker Desktop and over
     # the internet; the browser is given these to relay through (docs/integrations/webrtc.md).
-    voice_turn_url: str | None = None  # e.g. turn:localhost:3478
+    voice_turn_url: str | None = None  # e.g. turn:127.0.0.1:3478 (UDP and TCP are offered)
     voice_turn_username: str | None = None
     voice_turn_password: SecretStr | None = None
     voice_relay_only: bool = False  # force all browser media through TURN

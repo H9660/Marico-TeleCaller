@@ -605,6 +605,28 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
 - An automated test with a fake TTS stream verifies that cancelled output is not recorded as spoken.
 - Audio-fixture tests (pre-recorded synthetic utterances) run through the pipeline with fake or real STT.
 
+**First live browser calls (2026-12-09, owner at the microphone):** barge-in worked. Four
+problems were found and fixed on the branch:
+1. **A spoken yes never confirmed the order.** Sarvam returns Hindi in Devanagari ("हाँ ठीक है,
+   कन्फर्म कर दीजिए"), but the sentiment and language word lists were romanised only.
+   - Fix: Devanagari forms in every category, and spelling folding (nukta, chandrabindu, danda).
+   - Fix: language names in Devanagari, so "मुझसे गुजराती में बात कीजिए" is an explicit request.
+2. **English speech came back in Devanagari** and was detected as Hindi.
+   - Fix: STT `mode=codemix`, so English words come back in Latin (`SARVAM_STT_MODE`).
+   - The agent now writes Indian languages in their own script and avoids lists and symbols,
+     because the reply is spoken.
+3. **Calls after the first stayed on "Connecting…".** From Chrome, the path to Docker Desktop's
+   TURN relay stalls at times, on UDP or on TCP.
+   - Fix: both are offered on `127.0.0.1`, and the page sends its offer once a relay address is
+     known.
+   - It shows an error if no relay address arrives in 5 s, or the call is not connected in 20 s.
+   - Measured: 3 consecutive calls connected in about 2 s each and greeted in about 4 s.
+4. **"Hang up" stayed active after the agent ended the call.** Fix: the page releases the call
+   6 s after the agent ends it, once the goodbye has played.
+
+Still open for acceptance: a full order by voice in Hindi and in English, and the 30-turn latency
+baseline.
+
 ### M12 — Reliability and failure modes (M) — NFR-15/17/44/47
 
 **Scope:**

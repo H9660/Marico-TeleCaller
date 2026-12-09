@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Phrases are matched as whole words, lower-case, punctuation removed. Start small and extend per language as data (ADR-018). Multi-word phrases are preferred over single words. A phrase in one category never implies another: 'nahi chahiye' alone is a refusal, not anger. Abuse entries are a starting list to be reviewed with the owner. identity_confirmation and identity_denial drive the identity check before any personal disclosure (plan A-5, CS15); denial phrases must be specific, because a denial stops all history and sales tools for the rest of the call.",
+  "note": "Phrases are matched as whole words, lower-case, punctuation removed. Start small and extend per language as data (ADR-018). Multi-word phrases are preferred over single words. A phrase in one category never implies another: 'nahi chahiye' alone is a refusal, not anger. Abuse entries are a starting list to be reviewed with the owner. identity_confirmation and identity_denial drive the identity check before any personal disclosure (plan A-5, CS15); denial phrases must be specific, because a denial stops all history and sales tools for the rest of the call. Each category also lists Devanagari forms: speech-to-text returns Hindi in Devanagari. Matching drops the nukta, maps chandrabindu to anusvara and treats the danda as a word break, so one spelling covers the variants.",
   "irritation": [
     "mat bolo",
     "mat karo",
@@ -15,7 +15,21 @@
     "dimag mat khao",
     "ek hi baat",
     "phir se wahi",
-    "bahut ho gaya"
+    "bahut ho gaya",
+    "मत बोलो",
+    "मत करो",
+    "बार बार",
+    "कितनी बार",
+    "टाइम वेस्ट",
+    "टाइम बर्बाद",
+    "परेशान कर",
+    "तंग आ गया",
+    "तंग आ गई",
+    "बस करो",
+    "दिमाग मत खाओ",
+    "एक ही बात",
+    "फिर से वही",
+    "बहुत हो गया"
   ],
   "anger": [
     "gussa",
@@ -29,7 +43,19 @@
     "bahut gussa",
     "mujhe gussa",
     "kya bakwas",
-    "bahut galat"
+    "bahut galat",
+    "गुस्सा",
+    "गुस्से",
+    "नाराज",
+    "बकवास",
+    "नॉनसेंस",
+    "शट अप",
+    "चुप रहो",
+    "चुप करो",
+    "बहुत गुस्सा",
+    "मुझे गुस्सा",
+    "क्या बकवास",
+    "बहुत गलत"
   ],
   "abuse": [
     "bewakoof",
@@ -39,7 +65,14 @@
     "ullu",
     "nalayak",
     "harami",
-    "kamina"
+    "kamina",
+    "बेवकूफ",
+    "इडियट",
+    "स्टूपिड",
+    "उल्लू",
+    "नालायक",
+    "हरामी",
+    "कमीना"
   ],
   "refusal": [
     "nahi chahiye",
@@ -54,7 +87,20 @@
     "nahi bhaiya",
     "no thanks",
     "mujhe nahi chahiye",
-    "abhi nahi"
+    "abhi nahi",
+    "नहीं चाहिए",
+    "नही चाहिए",
+    "नहीं लेना",
+    "नही लेना",
+    "जरूरत नहीं",
+    "जरूरत नही",
+    "मत भेजो",
+    "मत भेजना",
+    "नहीं भाई",
+    "नहीं भैया",
+    "नो थैंक्स",
+    "मुझे नहीं चाहिए",
+    "अभी नहीं"
   ],
   "affirmative": [
     "haan",
@@ -77,7 +123,26 @@
     "ok",
     "okay",
     "sahi hai",
-    "bilkul"
+    "bilkul",
+    "हां",
+    "हा",
+    "जी हां",
+    "हां जी",
+    "ठीक है",
+    "कर दो",
+    "कर दीजिए",
+    "कर दीजिये",
+    "कर देना",
+    "भेज दो",
+    "भेज दीजिए",
+    "भेज दीजिये",
+    "कन्फर्म",
+    "कन्फर्म कर",
+    "ओके",
+    "सही है",
+    "बिल्कुल",
+    "बिलकुल",
+    "यस"
   ],
   "annoyed_affirmative_markers": [
     "jo karna hai karo",
@@ -87,7 +152,14 @@
     "chalo jo bhi",
     "theek hai theek hai",
     "bas kar do",
-    "jaldi karo"
+    "jaldi karo",
+    "जो करना है करो",
+    "जो करना है कर",
+    "हां हां",
+    "चलो जो भी",
+    "ठीक है ठीक है",
+    "बस कर दो",
+    "जल्दी करो"
   ],
   "positive_guards": [
     "bahut badhiya",
@@ -97,7 +169,14 @@
     "bahut accha",
     "thanks",
     "dhanyavaad",
-    "shukriya"
+    "shukriya",
+    "बहुत बढ़िया",
+    "बढ़िया है",
+    "अच्छा है",
+    "बहुत अच्छा",
+    "थैंक्स",
+    "धन्यवाद",
+    "शुक्रिया"
   ],
   "apology_markers": [
     "maaf",
@@ -105,7 +184,14 @@
     "sorry",
     "kshama",
     "maaf kijiye",
-    "maaf kijiyega"
+    "maaf kijiyega",
+    "माफ",
+    "माफी",
+    "सॉरी",
+    "क्षमा",
+    "माफ कीजिए",
+    "माफ कीजिएगा",
+    "खेद है"
   ],
   "identity_confirmation": [
     "boliye",
@@ -118,7 +204,19 @@
     "bol rahi hoon",
     "speaking",
     "yes speaking",
-    "ji main"
+    "ji main",
+    "बोलिए",
+    "जी बोलिए",
+    "हां बोलिए",
+    "मैं ही हूं",
+    "मैं ही बोल रहा",
+    "मैं ही बोल रही",
+    "बोल रहा हूं",
+    "बोल रही हूं",
+    "स्पीकिंग",
+    "जी मैं",
+    "आप मेरे से बात कर रहे हैं",
+    "मुझसे ही बात कर रहे हैं"
   ],
   "identity_denial": [
     "wrong number",
@@ -139,6 +237,16 @@
     "is naam ka koi nahi",
     "is naam se koi nahi",
     "aisa koi nahi",
-    "yahan aisa koi nahi"
+    "yahan aisa koi nahi",
+    "रॉन्ग नंबर",
+    "गलत नंबर",
+    "गलत जगह",
+    "रॉन्ग पर्सन",
+    "गलत दुकान",
+    "वो दुकान नहीं",
+    "वह दुकान नहीं",
+    "इस नाम का कोई नहीं",
+    "ऐसा कोई नहीं",
+    "यहां ऐसा कोई नहीं"
   ]
 }

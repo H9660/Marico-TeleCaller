@@ -108,3 +108,47 @@ def test_apology_once_then_options():
     assert tracker.apology_due() and not tracker.options_due()
     tracker.record_apology()
     assert not tracker.apology_due() and tracker.options_due()
+
+
+# Utterances exactly as Sarvam returned them in the first live browser call (M11, 2026-12-09).
+# The lists were romanised only, so none of these yeses could confirm the order.
+@pytest.mark.parametrize(
+    "utterance",
+    [
+        "हाँ।",
+        "हाँ ठीक है, कन्फर्म कर दीजिए।",
+        "मैं ऑर्डर कन्फर्म करता हूँ, मेरी हाँ है।",
+        "हां जी, भेज दीजिए",
+        "हाँ ठीक है, confirm कर दीजिए",  # codemix: English words in Latin
+    ],
+)
+def test_a_devanagari_yes_is_a_plain_affirmative(utterance):
+    signals = detect_signals(utterance)
+    assert signals.affirmative and not signals.annoyed_affirmative
+    assert signals.level == Level.CALM
+
+
+@pytest.mark.parametrize(
+    ("utterance", "category"),
+    [
+        ("नहीं चाहिए", "refusal"),
+        ("ज़रूरत नहीं है", "refusal"),  # nukta folded: ज़ matches ज
+        ("बार बार मत पूछो", "irritation"),
+        ("क्या बकवास है", "anger"),
+    ],
+)
+def test_devanagari_refusal_irritation_and_anger(utterance, category):
+    assert category in detect_signals(utterance).categories
+
+
+def test_devanagari_spelling_variants_fold_together():
+    """Chandrabindu and anusvara, nukta or not, danda or not: the same word."""
+    for variant in ("हाँ", "हां", "हाँ।", "हां॥"):
+        assert detect_signals(variant).affirmative, variant
+    assert detect_signals("जरूरत नहीं").refusal and detect_signals("ज़रूरत नहीं").refusal
+
+
+def test_a_devanagari_identity_answer_and_apology():
+    assert detect_signals("हाँ जी, आप मेरे से बात कर रहे हैं।").identity_confirmed
+    assert detect_signals("गलत नंबर है").identity_denied
+    assert is_apology("माफ़ कीजिए, आपकी बात सुनाई नहीं दी")

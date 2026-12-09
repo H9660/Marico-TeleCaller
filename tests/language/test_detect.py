@@ -120,3 +120,22 @@ def test_no_word_is_a_marker_for_both_languages_of_a_script():
     assert not lex.latin["Hindi"] & lex.latin["English"]
     assert not lex.devanagari["Hindi"] & lex.devanagari["Marathi"]
     assert not (lex.latin["Hindi"] | lex.latin["English"]) & lex.neutral
+
+
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        # As Sarvam returned it in the first live call (Hindi speech, Devanagari script).
+        ("अच्छा सुनो, मैं कहना चाह रहा हूँ कि मुझसे गुजराती में बात कीजिए।", "Gujarati"),
+        ("तमिल में बात करो", "Tamil"),
+        ("मराठी में बोलिए", "Marathi"),
+        ("इंग्लिश में बात कीजिए", "English"),
+    ],
+)
+def test_a_language_asked_for_in_devanagari_is_recognised(text, language):
+    assert explicit_request(text) == language
+
+
+def test_codemix_english_is_english():
+    """Sarvam codemix returns English words in Latin script, so English is detectable."""
+    assert detect_text("How many languages can you speak?").language == "English"

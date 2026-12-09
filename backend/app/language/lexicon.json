@@ -48,15 +48,15 @@
   "language_names": {
     "English": ["english", "angrezi", "angreji", "inglish", "इंग्लिश", "अंग्रेजी", "अंग्रेज़ी"],
     "Hindi": ["hindi", "हिंदी", "हिन्दी"],
-    "Tamil": ["tamil", "tamizh", "தமிழ்"],
-    "Telugu": ["telugu", "తెలుగు"],
-    "Kannada": ["kannada", "ಕನ್ನಡ"],
-    "Malayalam": ["malayalam", "മലയാളം"],
+    "Tamil": ["tamil", "tamizh", "தமிழ்", "तमिल"],
+    "Telugu": ["telugu", "తెలుగు", "तेलुगु", "तेलगु"],
+    "Kannada": ["kannada", "ಕನ್ನಡ", "कन्नड़", "कन्नड"],
+    "Malayalam": ["malayalam", "മലയാളം", "मलयालम"],
     "Marathi": ["marathi", "मराठी"],
-    "Gujarati": ["gujarati", "ગુજરાતી"],
-    "Bengali": ["bengali", "bangla", "বাংলা"],
-    "Odia": ["odia", "oriya", "ଓଡ଼ିଆ"],
-    "Assamese": ["assamese", "axomiya", "asamiya", "অসমীয়া"]
+    "Gujarati": ["gujarati", "ગુજરાતી", "गुजराती"],
+    "Bengali": ["bengali", "bangla", "বাংলা", "बंगाली", "बांग्ला", "बंगला"],
+    "Odia": ["odia", "oriya", "ଓଡ଼ିଆ", "ओडिया", "उड़िया", "उडिया"],
+    "Assamese": ["assamese", "axomiya", "asamiya", "অসমীয়া", "असमिया", "असमी"]
   },
   "request_before_name": ["in", "speak", "talk", "use", "only", "करो", "बोलो"],
   "request_after_name": [

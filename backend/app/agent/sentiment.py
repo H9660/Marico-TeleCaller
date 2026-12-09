@@ -7,6 +7,7 @@ paused, even if the level drops back to CALM.
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 from functools import lru_cache
@@ -15,6 +16,9 @@ from pathlib import Path
 LEXICON_PATH = Path(__file__).with_name("sentiment_lexicon.json")
 CALM_TURNS_TO_STEP_DOWN = 2  # configurable calibration value (ADR-018 open item)
 _TOKEN = re.compile(r"[a-zऀ-ॿ]+")
+# Devanagari spelling variants that speech-to-text produces interchangeably (M11): the nukta is
+# dropped (ज़ -> ज), chandrabindu becomes anusvara (हाँ -> हां), and the danda ends a word.
+_DEVANAGARI_FOLD = str.maketrans({"़": None, "ँ": "ं", "।": " ", "॥": " "})
 
 
 class Level(IntEnum):
@@ -57,7 +61,8 @@ def _phrases(values) -> tuple[str, ...]:
 
 
 def _tokens(text: str) -> list[str]:
-    return _TOKEN.findall(text.lower())
+    folded = unicodedata.normalize("NFD", text.lower()).translate(_DEVANAGARI_FOLD)
+    return _TOKEN.findall(folded)
 
 
 @lru_cache

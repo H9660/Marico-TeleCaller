@@ -46,6 +46,7 @@ def _voice(state):
                 key,
                 stream_type=settings.sarvam_stt_stream_type,
                 silence_ms=settings.sarvam_stt_silence_ms,
+                mode=settings.sarvam_stt_mode,
             ),
             "tts": SarvamTTS(key, model=settings.sarvam_tts_model),
             "calls": set(),
@@ -58,9 +59,13 @@ def ice(request: Request) -> dict:
     settings = request.app.state.settings
     servers = []
     if settings.voice_turn_url:
+        url = settings.voice_turn_url
+        # UDP and TCP both: from Chrome to Docker Desktop's relay either path can stall while the
+        # other works (M11 live calls, 2026-12-09); the browser uses whichever answers.
+        urls = [url] if "transport=" in url else [url, f"{url}?transport=tcp"]
         servers.append(
             {
-                "urls": settings.voice_turn_url,
+                "urls": urls,
                 "username": settings.voice_turn_username,
                 "credential": (
                     settings.voice_turn_password.get_secret_value()

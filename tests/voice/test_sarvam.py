@@ -49,7 +49,7 @@ def test_stt_opens_with_the_documented_query_and_header_and_maps_events():
         "encoding": "linear16",
         "sample_rate": "16000",
         "silence_duration_ms": "600",
-        "mode": "transcribe",
+        "mode": "codemix",
         "language_code": "hi-IN",
     }
     assert [type(e) for e in events] == [SpeechStarted, SpeechEnded, Transcript]

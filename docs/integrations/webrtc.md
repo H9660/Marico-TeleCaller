@@ -106,6 +106,14 @@ Written from Pipecat's official docs and from the source of the pinned release, 
   `docker-compose.yml` has the working configuration.
 - The same TURN server is what a demo over the internet needs anyway. TURN credentials must
   not be hard-coded outside the spike.
+- **M11 live calls (2026-12-09): the browser-to-relay path is flaky on Docker Desktop.**
+  - From Chrome, UDP to the relay worked, then stalled for minutes. TCP stalled at another
+    moment while UDP worked. A STUN probe from the host answered on both throughout.
+  - Fix: the app offers `turn:127.0.0.1:3478` over **both** UDP and TCP, and the call page sends
+    its offer as soon as the first relay candidate is known (no trickle). It shows an error if
+    none arrives in 5 s, or if the call is not connected in 20 s, instead of "Connecting…".
+  - `127.0.0.1` rather than `localhost` avoids the IPv6 address that `localhost` may resolve to.
+    That this is the cause is a guess, not measured.
 
 ## Measured (LIVE, 2026-12-08)
 **Setup:**

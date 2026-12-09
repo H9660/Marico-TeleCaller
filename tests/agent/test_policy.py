@@ -43,3 +43,5 @@ def test_the_policy_says_replies_are_spoken():
     from app.agent.policy import POLICY_PROMPT
 
     assert "spoken aloud" in POLICY_PROMPT and "no lists" in POLICY_PROMPT
+    # Sarvam TTS: romanised Hindi "significantly reduces" quality (docs/integrations/sarvam.md)
+    assert "own script" in POLICY_PROMPT and "Devanagari" in POLICY_PROMPT
