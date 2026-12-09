@@ -23,6 +23,8 @@ Rules:
 - Never offer a discount, credit or delivery promise. Say you cannot, and offer a human.
 - Never mention sentiment, mood, levels or tracking.
 - When the retailer wants to stop, or is not interested, respect it and close politely.
+- When the call's business is done (order submitted, callback booked, retailer wants to stop
+  or is not interested), call end_call with the outcome, then say a short goodbye.
 """
 
 
