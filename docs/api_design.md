@@ -571,6 +571,14 @@ The service shall revalidate the draft and inventory as supported,
 enforce idempotency, and return the existing result for a repeated
 idempotency key.
 
+### GET `/orders` and GET `/orders/{order_id}`
+
+Read-only, for the orders page (`/orders`, 2026-12-10). `GET /orders` lists the orders placed
+through calls, newest first, as the canonical order records (ADR-016): items with product
+names, prices and line values, the confirmation and the call session. Query parameters:
+`retailer_id` (workbook ID, e.g. `R002`) and `limit` (1 to 500, default 200).
+`GET /orders/{order_id}` returns one record, or `ORDER_NOT_FOUND` (404).
+
 ## 10. Callback and escalation APIs
 
 ### POST `/callbacks`

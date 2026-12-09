@@ -1,0 +1,77 @@
+/* GT Telecalling Agent design system (owner's Figma design, 2026-12-10): tokens, header,
+   cards, pills and buttons shared by /call and /orders. */
+:root {
+  --brand-accent: #0b5cad; --brand-tint: #eaf3ff; --brand-soft: #90b4da; --brand-divider: #a9c7e9;
+  --text-primary: #14263a; --text-secondary: #485c72;
+  --surface-canvas: #f4f7fa; --surface-card: #fff; --surface-muted: #eff3f7; --surface-info: #f3f7fd;
+  --surface-suggested: #f5f8fc; --surface-options: #f6f9fd;
+  --border-subtle: #dae3ec; --border-active: #c5d8ed; --border-focus: #86acd5; --border-menu: #b7cbdf;
+  --success: #166344; --success-tint: #eaf7ef; --success-highlight: #d6efdf; --success-border: #b9dfc8;
+  --warning: #854608; --warning-tint: #fff3df;
+  --danger: #a32933; --danger-tint: #fdedf0; --danger-border: #f6d5db;
+  --abusive: #77152e; --abusive-tint: #fbe5ec;
+  --agent-border: #d7e8fc; --retailer-border: #d7eadc; --interruption-border: #87a6c8;
+  --font: "Inter", "Noto Sans Devanagari", "Noto Sans Gujarati", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Roboto Mono", ui-monospace, Consolas, monospace;
+  --turn-size: 20px; --turn-line: 28px; --side: 520px; --gutter: 32px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; font-family: var(--font); font-size: 14px; line-height: 20px; color: var(--text-primary);
+  background: var(--surface-canvas); display: flex; flex-direction: column; min-height: 640px; }
+button { font: inherit; }
+p { margin: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Icons: the design's exported SVGs. A coloured variant is drawn by masking the same asset. */
+.ico { display: inline-block; flex: none; vertical-align: middle; }
+.ico.mask { background: currentColor; -webkit-mask: var(--src) center / contain no-repeat; mask: var(--src) center / contain no-repeat; }
+
+/* Header */
+.app-header { display: flex; align-items: center; justify-content: space-between; padding: 12px var(--gutter);
+  background: var(--surface-card); border-bottom: 1px solid var(--border-subtle); flex: none; }
+.identity { display: flex; align-items: center; gap: 12px; }
+.voice-mark { background: var(--brand-accent); border-radius: 10px; padding: 9px; display: flex; }
+.product-name { font-weight: 700; font-size: 21px; line-height: 25px; }
+.product-sub { font-weight: 500; font-size: 14px; line-height: 18px; color: var(--text-secondary); }
+.environment { display: flex; align-items: center; gap: 20px; }
+.badge { display: flex; align-items: center; gap: 6px; background: var(--surface-muted); border-radius: 99px;
+  padding: 5px 10px; font-weight: 600; line-height: 18px; color: var(--text-secondary); }
+.connection { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+
+
+/* Navigation between the demo pages */
+.nav { display: flex; gap: 4px; }
+.nav a { padding: 5px 10px; border-radius: 8px; font-weight: 600; color: var(--text-secondary); text-decoration: none; }
+.nav a:hover { background: var(--surface-muted); }
+.nav a[aria-current="page"] { background: var(--brand-tint); color: var(--brand-accent); }
+
+/* Cards, pills, buttons */
+.card { background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: 12px; }
+.panel { padding: 11px 16px; display: flex; flex-direction: column; gap: 5px; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; line-height: 22px; }
+.muted { color: var(--text-secondary); }
+.meta { color: var(--text-secondary); font-weight: 500; line-height: 19px; white-space: pre-wrap; }
+.divider { height: 1px; background: var(--border-subtle); flex: none; }
+.divider[hidden] { display: none; }
+.chip { background: var(--surface-muted); border-radius: 6px; padding: 1px 7px; font-weight: 600; line-height: 18px; color: var(--text-secondary); }
+.phase { border-radius: 99px; padding: 3px 8px; font-weight: 500; line-height: 18px; background: var(--surface-muted); color: var(--text-secondary); }
+.phase.live { background: var(--brand-tint); color: var(--brand-accent); }
+.phase.done { background: var(--success-tint); color: var(--success); }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 99px; font-weight: 600; white-space: nowrap;
+  background: var(--surface-muted); color: var(--text-secondary); }
+.pill.success { background: var(--success-tint); color: var(--success); }
+.pill.warning { background: var(--warning-tint); color: var(--warning); }
+.pill.danger { background: var(--danger-tint); color: var(--danger); }
+.pill.abusive { background: var(--abusive-tint); color: var(--abusive); }
+.pill.brand { background: var(--brand-tint); color: var(--brand-accent); }
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid transparent;
+  font-weight: 600; cursor: pointer; white-space: nowrap; background: var(--surface-muted); color: var(--text-secondary); }
+.btn[hidden] { display: none; }
+.btn.primary { background: var(--brand-accent); color: #fff; }
+.btn.secondary { background: var(--surface-card); border-color: var(--border-subtle); color: var(--text-primary); }
+.btn.danger { background: var(--danger-tint); border-color: var(--danger-border); color: var(--danger); }
+.btn:disabled { background: var(--surface-muted); color: var(--text-secondary); border-color: transparent; cursor: default; }
+.btn.secondary:disabled { border-color: var(--border-subtle); color: var(--text-primary); opacity: .82; }
+.btn:focus-visible, .chev-btn:focus-visible, .hood-toggle:focus-visible, .nav a:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }

@@ -660,6 +660,15 @@ Plain-language log of every bug and fix: `bugs found and fixed.md`.
     line style.
   - The header shows "Voice ready" when idle, where the design shows "Voice connected".
 
+**Orders page (2026-12-10, owner request).** `/orders` lists every order placed through a call,
+newest first, in the same design system:
+- summary figures (orders, total value, retailers ordering, average order value);
+- search by retailer, city, product or order ID;
+- each order expands to its items, prices, confirmation and call.
+
+It reads `GET /api/v1/orders` and refreshes every 10 s; the call page's result card links to
+the order. Shared styles moved to `static/call/theme.css`.
+
 Still open for acceptance: a full order by voice in Hindi and in English, and the 30-turn latency
 baseline.
 

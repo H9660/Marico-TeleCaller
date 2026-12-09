@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GT Telecalling Agent: orders</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Gujarati:wght@400;500;600;700&family=Roboto+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/call/theme.css">
+<style>
+body { min-height: 100%; height: auto; }
+.workspace { display: flex; flex-direction: column; gap: 16px; padding: 16px var(--gutter) 32px; max-width: 1440px; width: 100%; margin: 0 auto; }
+.session-context { display: flex; align-items: center; justify-content: space-between; }
+.workspace-title { display: flex; align-items: center; gap: 12px; }
+.workspace-title h1 { margin: 0; font-size: 24px; line-height: 30px; font-weight: 700; }
+.breadcrumb { color: var(--text-secondary); font-weight: 500; white-space: pre; }
+
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stat { padding: 12px 16px; display: flex; flex-direction: column; gap: 2px; }
+.stat span { color: var(--text-secondary); font-weight: 600; line-height: 19px; }
+.stat strong { font-size: 25px; line-height: 29px; font-weight: 700; }
+
+.toolbar { padding: 12px 16px; display: flex; align-items: flex-end; gap: 12px; }
+.filter { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.field-label { font-weight: 600; line-height: 18px; }
+.search { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-card); }
+.search:focus-within { border-color: var(--border-focus); }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; font: inherit; font-weight: 600; color: var(--text-primary); background: transparent; padding: 0; }
+.search input::placeholder { font-weight: 400; color: var(--text-secondary); }
+.updated { color: var(--text-secondary); font-weight: 500; white-space: nowrap; padding-bottom: 10px; }
+
+.list { overflow: hidden; }
+.list-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; }
+.list-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 19px; line-height: 25px; }
+.grid { display: grid; grid-template-columns: 24px minmax(170px, 1.1fr) minmax(200px, 1.4fr) 190px minmax(180px, 1.6fr) 110px 116px;
+  gap: 12px; align-items: center; padding: 10px 16px; }
+.grid.head { color: var(--text-secondary); font-weight: 500; line-height: 19px; padding-top: 8px; padding-bottom: 8px; background: var(--surface-muted); }
+.order { border-top: 1px solid var(--border-subtle); }
+.order > .grid { cursor: pointer; }
+.order > .grid:hover { background: var(--surface-options, #f6f9fd); }
+.order.open > .grid { background: var(--brand-tint); }
+.order.highlight > .grid { box-shadow: inset 3px 0 0 var(--brand-accent); }
+.toggle { border: 0; background: none; padding: 0; display: flex; cursor: pointer; transition: transform .15s; }
+.order.open .toggle { transform: rotate(180deg); }
+.mono { font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who { display: flex; flex-direction: column; min-width: 0; }
+.who strong { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who span { color: var(--text-secondary); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.when { color: var(--text-primary); font-weight: 500; }
+.items-summary { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); }
+.items-summary b { color: var(--text-primary); font-weight: 600; }
+.value { text-align: right; font-weight: 700; }
+.num { text-align: right; }
+
+.detail { padding: 4px 16px 16px 52px; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; }
+.detail[hidden] { display: none; }
+.table { display: flex; flex-direction: column; gap: 3px; }
+.trow { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; line-height: 20px; }
+.trow.head { color: var(--text-secondary); font-weight: 500; line-height: 19px; padding: 1px 8px; }
+.trow:not(.head) { background: var(--surface-card); border: 1px solid var(--border-subtle); }
+.c-product { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.c-product strong { font-weight: 600; }
+.c-product span { color: var(--text-secondary); }
+.c-qty { width: 40px; text-align: right; flex: none; }
+.c-unit { width: 96px; flex: none; }
+.c-price { width: 96px; text-align: right; flex: none; color: var(--text-secondary); }
+.c-value { width: 104px; text-align: right; flex: none; font-weight: 600; }
+.total { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 0; }
+.total span { font-weight: 600; color: var(--text-secondary); }
+.total strong { font-weight: 700; font-size: 20px; line-height: 26px; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; align-content: start; padding: 10px 12px;
+  border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-card); }
+.facts dt { color: var(--text-secondary); font-weight: 500; }
+.facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.facts dd.mono { font-weight: 400; white-space: normal; }
+
+.empty { padding: 56px 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.empty-icon { padding: 12px; border-radius: 12px; display: flex; background: var(--brand-tint); }
+.empty-title { font-weight: 700; font-size: 22px; line-height: 28px; }
+.empty a.btn { text-decoration: none; }
+
+@media (max-width: 1360px) { :root { --gutter: 24px; } }
+@media (max-width: 1100px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid { grid-template-columns: 24px minmax(150px, 1fr) minmax(180px, 1.4fr) 130px 110px; }
+  .grid > .items-summary, .grid > .status { display: none; }
+  .detail { grid-template-columns: 1fr; padding-left: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .toggle { transition: none; } }
+</style>
+</head>
+<body>
+<header class="app-header">
+  <div class="identity">
+    <div class="voice-mark"><img class="ico" src="/static/call/icons/wave.svg" width="24" height="24" alt=""></div>
+    <div><p class="product-name">GT Telecalling Agent</p><p class="product-sub">Live demo</p></div>
+  </div>
+  <div class="environment">
+    <nav class="nav" aria-label="Demo pages"><a href="/call">Call workspace</a><a href="/orders" aria-current="page">Orders</a></nav>
+    <div class="badge"><img class="ico" src="/static/call/icons/flask.svg" width="15" height="15" alt="">Synthetic data</div>
+  </div>
+</header>
+
+<main class="workspace">
+  <div class="session-context">
+    <div class="workspace-title"><h1>Orders</h1><span class="phase" id="count">Loading…</span></div>
+    <p class="breadcrumb">Marico  /  Orders placed on calls</p>
+  </div>
+
+  <section class="stats" aria-label="Summary">
+    <div class="card stat"><span>Orders</span><strong id="statOrders">—</strong></div>
+    <div class="card stat"><span>Total value</span><strong id="statValue">—</strong></div>
+    <div class="card stat"><span>Retailers ordering</span><strong id="statRetailers">—</strong></div>
+    <div class="card stat"><span>Average order value</span><strong id="statAverage">—</strong></div>
+  </section>
+
+  <section class="card toolbar">
+    <div class="filter">
+      <label class="field-label" for="filter">Find orders</label>
+      <div class="search">
+        <img class="ico" src="/static/call/icons/search.svg" width="17" height="17" alt="">
+        <input id="filter" type="search" placeholder="Search by retailer ID, shop name, city, product or order ID" autocomplete="off">
+      </div>
+    </div>
+    <span class="updated" id="updated" role="status"></span>
+    <button class="btn secondary" id="refresh" type="button">Refresh</button>
+  </section>
+
+  <section class="card list" aria-labelledby="listTitle">
+    <div class="list-head">
+      <div class="list-title" id="listTitle"><img class="ico" src="/static/call/icons/bag.svg" width="20" height="20" alt="">Placed orders</div>
+      <span class="muted" style="font-weight:500">Newest first · values at the distributor billing price</span>
+    </div>
+    <div id="orders"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const api = "/api/v1";
+const ICON = (name) => `/static/call/icons/${name}.svg`;
+const REFRESH_MS = 10000;
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const rupees = (v) => "₹" + Number(v || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const icon = (name, size) => `<img class="ico" src="${ICON(name)}" width="${size}" height="${size}" alt="">`;
+const tinted = (name, size) => `<span class="ico mask" style="--src:url(${ICON(name)});width:${size}px;height:${size}px"></span>`;
+const IST = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+const when = (iso) => `${IST.format(new Date(iso))} IST`;
+async function json(res) { const body = await res.json().catch(() => ({})); if (!res.ok) throw new Error(body?.error?.message || res.statusText); return body; }
+
+let orders = [], retailers = new Map(), open = new Set();
+const wanted = new URLSearchParams(location.search).get("order");
+if (wanted) open.add(wanted);
+
+async function load() {
+  try {
+    const [list, people] = await Promise.all([
+      json(await fetch(`${api}/orders?limit=500`)),
+      retailers.size ? null : json(await fetch(`${api}/calls/retailers`)),
+    ]);
+    if (people) retailers = new Map(people.map((r) => [r.retailer_id, r]));
+    orders = list;
+    $("updated").textContent = `Updated ${new Intl.DateTimeFormat("en-IN", { timeStyle: "short" }).format(new Date())}`;
+    render();
+  } catch (e) { $("updated").textContent = `Could not load orders: ${e.message}`; }
+}
+
+function matches(o, q) {
+  if (!q) return true;
+  const r = retailers.get(o.retailer_id) || {};
+  return [o.order_id, o.retailer_id, r.display_name, r.city, ...o.items.map((i) => i.product_name)]
+    .some((v) => String(v || "").toLowerCase().includes(q));
+}
+
+function render() {
+  const q = $("filter").value.trim().toLowerCase();
+  const shown = orders.filter((o) => matches(o, q));
+  const total = shown.reduce((sum, o) => sum + Number(o.order_value_inr), 0);
+  const shops = new Set(shown.map((o) => o.retailer_id)).size;
+  $("count").textContent = `${orders.length} order${orders.length === 1 ? "" : "s"}`;
+  $("count").className = `phase${orders.length ? " done" : ""}`;
+  $("statOrders").textContent = shown.length;
+  $("statValue").textContent = rupees(total);
+  $("statRetailers").textContent = shops;
+  $("statAverage").textContent = shown.length ? rupees(total / shown.length) : "—";
+
+  if (!orders.length) {
+    $("orders").innerHTML = `<div class="empty"><div class="empty-icon">${icon("bag", 26)}</div>` +
+      `<p class="empty-title">No orders yet</p><p class="muted">Orders confirmed on a call appear here as soon as they are submitted.</p>` +
+      `<a class="btn primary" href="/call">${icon("mic-white", 16)}Start a call</a></div>`;
+    return;
+  }
+  if (!shown.length) {
+    $("orders").innerHTML = `<div class="empty"><p class="empty-title">No orders match</p><p class="muted">Try a retailer ID, shop name, city, product or order ID.</p></div>`;
+    return;
+  }
+  $("orders").innerHTML = `<div class="grid head" role="row"><span></span><span>Order</span><span>Retailer</span><span>Submitted</span>` +
+    `<span>Items</span><span class="num">Value</span><span>Status</span></div>` + shown.map(row).join("");
+  if (wanted && open.has(wanted)) {
+    const el = document.getElementById(`order-${wanted}`);
+    if (el && !el.dataset.scrolled) { el.dataset.scrolled = "1"; el.scrollIntoView({ block: "center" }); }
+  }
+}
+
+function row(o) {
+  const r = retailers.get(o.retailer_id);
+  const isOpen = open.has(o.order_id);
+  const units = o.items.reduce((sum, i) => sum + i.quantity, 0);
+  const names = o.items.map((i) => esc(i.product_name)).join(", ");
+  return `<div class="order${isOpen ? " open" : ""}${o.order_id === wanted ? " highlight" : ""}" id="order-${esc(o.order_id)}">` +
+    `<div class="grid" data-id="${esc(o.order_id)}" role="button" tabindex="0" aria-expanded="${isOpen}" aria-controls="detail-${esc(o.order_id)}">` +
+    `<span class="toggle">${icon("chevron-down", 18)}</span>` +
+    `<span class="mono" title="${esc(o.order_id)}">${esc(o.order_id)}</span>` +
+    `<span class="who"><strong>${esc(r ? r.display_name : o.retailer_id)}</strong><span>${esc(o.retailer_id)}${r ? ` · ${esc(r.city)} · ${esc(r.segment)}` : ""}</span></span>` +
+    `<span class="when">${esc(when(o.submitted_at))}</span>` +
+    `<span class="items-summary"><b>${o.items.length} item${o.items.length === 1 ? "" : "s"}, ${units} units</b> · ${names}</span>` +
+    `<span class="value">${rupees(o.order_value_inr)}</span>` +
+    `<span class="status"><span class="pill success">${tinted("pill-check-success", 14)}Submitted</span></span></div>` +
+    `<div class="detail" id="detail-${esc(o.order_id)}"${isOpen ? "" : " hidden"}>${isOpen ? detail(o, r) : ""}</div></div>`;
+}
+
+function detail(o, r) {
+  const lines = o.items.map((i) => `<div class="trow"><div class="c-product"><strong>${esc(i.product_name)}</strong><span>${esc(i.pack_size)}</span></div>` +
+    `<span class="c-qty">${esc(i.quantity)}</span><span class="c-unit">${esc(i.selling_unit)}</span>` +
+    `<span class="c-price">${rupees(i.unit_price_inr)}</span><span class="c-value">${rupees(i.line_value_inr)}</span></div>`).join("");
+  return `<div><div class="table"><div class="trow head"><span class="c-product">Product / pack</span><span class="c-qty">Qty</span>` +
+    `<span class="c-unit">Unit</span><span class="c-price">Unit price</span><span class="c-value">Value</span></div>${lines}</div>` +
+    `<div class="total"><span>Order total</span><strong>${rupees(o.order_value_inr)}</strong></div></div>` +
+    `<dl class="facts">` +
+    `<dt>Retailer</dt><dd>${esc(r ? `${r.display_name} (${o.retailer_id})` : o.retailer_id)}</dd>` +
+    `<dt>Distributor</dt><dd>${esc(o.distributor_id)}</dd>` +
+    `<dt>Confirmed</dt><dd>${esc(when(o.confirmation.confirmed_at))}</dd>` +
+    `<dt>Confirmation</dt><dd class="mono">${esc(o.confirmation.confirmation_id)} · v${esc(o.confirmation.draft_version)}</dd>` +
+    `<dt>Call</dt><dd class="mono">${esc(o.call_session_id || "—")}</dd>` +
+    `<dt>Delivery</dt><dd>${o.delivery_date ? esc(o.delivery_date) : "Not captured"}</dd></dl>`;
+}
+
+function toggle(id) {
+  if (open.has(id)) open.delete(id); else open.add(id);
+  render();
+}
+
+$("orders").addEventListener("click", (e) => { const g = e.target.closest(".grid[data-id]"); if (g) toggle(g.dataset.id); });
+$("orders").addEventListener("keydown", (e) => {
+  const g = e.target.closest(".grid[data-id]");
+  if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(g.dataset.id); document.querySelector(`[data-id="${CSS.escape(g.dataset.id)}"]`)?.focus(); }
+});
+$("filter").addEventListener("input", render);
+$("refresh").onclick = load;
+load();
+setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);
+</script>
+</body>
+</html>
