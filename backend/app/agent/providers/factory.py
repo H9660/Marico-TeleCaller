@@ -8,7 +8,7 @@ from app.core.config import Settings
 
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 OPENAI_BASE_URL = "https://api.openai.com/v1"
-AICREDITS_BASE_URL = "https://api.aicredits.in/v1"  # aicredits.in/docs/api-reference
+AICREDITS_BASE_URL = "https://api.aicredits.in"  # its /v1/messages: aicredits.in/docs/messages-api
 
 
 class BrainConfigError(ValueError):
@@ -70,14 +70,19 @@ def build_llm(settings: Settings) -> LLM:
         key = _secret(settings.aicredits_api_key)
         if not key:
             raise BrainConfigError("LLM_PROVIDER=aicredits needs AICREDITS_API_KEY")
-        return OpenAICompatibleLLM(
+        # The Anthropic Messages format: its prompt caching and thinking switch work (measured
+        # 2026-12-09); the OpenAI format cached nothing (docs/integrations/aicredits.md).
+        return AnthropicLLM(
             name="aicredits",
-            base_url=settings.llm_base_url or AICREDITS_BASE_URL,
             api_key=key,
             model=settings.llm_model,  # e.g. anthropic/claude-haiku-5.5
+            version=settings.anthropic_version,
+            base_url=settings.llm_base_url or AICREDITS_BASE_URL,
             max_output_tokens=settings.llm_max_output_tokens,
-            max_tokens_field="max_tokens",  # the field their docs name
             timeout_seconds=settings.llm_request_timeout_seconds,
+            auth="bearer",  # the only scheme its docs name
+            thinking=settings.llm_thinking,
+            cache_instructions=settings.llm_prompt_cache,
         )
     if provider == "claude_code":  # developer testing on the host only (ADR-019 amendment)
         return ClaudeCodeLLM(
@@ -96,4 +101,6 @@ def build_llm(settings: Settings) -> LLM:
         base_url=settings.llm_base_url or "https://api.anthropic.com",
         max_output_tokens=settings.llm_max_output_tokens,
         timeout_seconds=settings.llm_request_timeout_seconds,
+        thinking=settings.llm_thinking,
+        cache_instructions=settings.llm_prompt_cache,
     )

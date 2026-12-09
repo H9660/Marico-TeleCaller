@@ -845,8 +845,14 @@ the **whole pipeline** on one or the other, not mixing them. Cost per call matte
   - It uses the existing `OpenAICompatibleLLM` against `https://api.aicredits.in/v1`.
   - The key is `AICREDITS_API_KEY`.
   - No new adapter is needed.
-- **Why the OpenAI format:** the gateway's Messages endpoint documents Bearer auth only, and
-  it documents no way to turn off Claude Haiku 5.5's default thinking.
+- **Why the OpenAI format** (at first): the gateway's Messages endpoint documents Bearer auth
+  only, and it documents no way to turn off Claude Haiku 5.5's default thinking.
+- **Changed the same day:** `aicredits` now uses `AnthropicLLM` on `/v1/messages`, with Bearer
+  auth, thinking off and prompt caching.
+  - Measured: the Chat Completions endpoint cached nothing; the Messages endpoint cached the
+    tools and fixed policy, and accepted `thinking: {"type": "disabled"}`.
+  - On 6 scenarios: 75% cheaper and 41% faster. Any quality effect is not yet measured.
+  - Settings `LLM_THINKING` and `LLM_PROMPT_CACHE` apply to both Anthropic-format providers.
 - **Limits:**
   - Prompts pass through a third party and are kept for 7 days. That is fine for the
     synthetic-data prototype. A deployment with real retailer data needs Anthropic's own API,

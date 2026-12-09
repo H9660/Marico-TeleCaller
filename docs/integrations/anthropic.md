@@ -22,8 +22,13 @@ use.
 | errors | `{"type":"error","error":{"type","message"},"request_id"}`; 400, 401, 403, 404, 413, 429, 500, 504, 529 overloaded | errors page |
 | retry guidance | retry 408, 409, 429, 500+; honour `retry-after` | errors page |
 | `temperature` | **UNCONFIRMED** (not in pages read); the adapter does not send it | n/a |
+| Prompt caching | `system` as text blocks; `cache_control: {"type": "ephemeral"}` on a block caches the prefix up to it (order: tools, system, messages). Any byte change before the breakpoint invalidates it. `usage.cache_creation_input_tokens` / `cache_read_input_tokens`. Minimum cacheable prefix depends on the model. | prompt-caching docs; confirmed live through AICredits 2026-12-09 |
+| Thinking | Claude Haiku 5.5 thinks by default; `thinking: {"type": "disabled"}` is accepted at effort `high` or below (its default is `medium`). Claude Opus 5.5 and Claude Sonnet 5.5 reject `disabled` with a 400, so `LLM_THINKING=default` for them. Thinking blocks would have to be sent back unchanged with tool results; the adapter turns thinking off instead. | extended/adaptive thinking docs; confirmed live through AICredits 2026-12-09 |
+| Auth for gateways | `auth="bearer"` sends `Authorization: Bearer` (AICredits documents only that) | docs/integrations/aicredits.md |
 
-**Adapter rules:** system messages are joined into the top-level `system`; all tool results
+**Adapter rules:** system messages are joined into the top-level `system`, or, with
+prompt caching on (`LLM_PROMPT_CACHE`), sent as one text block each with the fixed
+policy (the first) as the cache breakpoint and the per-turn state after it; all tool results
 for one model step go in one user message; mid-conversation system messages are never sent
 (the orchestrator carries policy updates inside tool results instead).
 
@@ -32,3 +37,5 @@ for one model step go in one user message; mid-conversation system messages are 
 - https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview
 - https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools
 - https://platform.claude.com/docs/en/api/errors
+- https://platform.claude.com/docs/en/build-with-claude/prompt-caching
+- https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking

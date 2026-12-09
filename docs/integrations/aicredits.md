@@ -1,7 +1,9 @@
 # Contract note: AICredits gateway (OpenAI format)
 
-**Status:** written 2026-12-09 from AICredits' official docs. Used through `OpenAICompatibleLLM`
-with `LLM_PROVIDER=aicredits`. AICredits is a third-party gateway with a prepaid INR wallet,
+**Status:** written 2026-12-09 from AICredits' official docs. Since the prompt-caching measurement
+the same day, `LLM_PROVIDER=aicredits` uses `AnthropicLLM` on `POST /v1/messages` (see
+"Prompt caching and thinking"); the Chat Completions section below stays as the record of the
+first integration. AICredits is a third-party gateway with a prepaid INR wallet,
 in front of Claude and other models. Items marked **UNCONFIRMED** must be checked with a live
 call before use.
 
@@ -46,6 +48,29 @@ The Chat Completions endpoint uses Bearer, `tools` and `tool_choice: "auto"`, th
 - Scenario suite, 28 scenarios, 1 run each: 15/28 passed, with 0 invariants broken and 1
   fallback. It took 9.8 min (about 6.3 s a retailer turn, 94 turns) and cost $0.143 of credit,
   about $0.005 a scenario. The results are in the plan's M9 tier-2 entry.
+
+## Prompt caching and thinking (measured 2026-12-09)
+
+| Request form | Result |
+|---|---|
+| Chat Completions with `cache_control` on a system text part | No effect: the same input cost on every repeat; no cache fields in `usage` |
+| Chat Completions with `"cache": true` (docs: /docs/prompt-caching) | Worse: `prompt_tokens` rose from 2,830 to 4,179 with no saving on repeats |
+| `POST /v1/messages`, `system` text blocks with `cache_control: {"type": "ephemeral"}` on the first | **Works.** `usage.cache_creation_input_tokens` 4,248 on the first call, then `cache_read_input_tokens` 4,248; input cost ₹0.058 to ₹0.0057 |
+| `/v1/messages` with `thinking: {"type": "disabled"}` | **Accepted.** 0 thinking tokens (Haiku 5.5 otherwise spent up to 300 tokens on thinking and sometimes gave no answer within `max_tokens`) |
+| `/v1/messages` with `output_config.effort: "low"` only | Still 344 thinking tokens; slower and dearer than thinking off |
+
+- Auth on `/v1/messages`: `Authorization: Bearer`, the only scheme the docs name. The
+  `anthropic-version: 2026-10-21` header is accepted.
+- `usage` also carries `cost` (INR) and `cost_details`; response header `X-AICredits-Cost-INR`.
+- **Same 6 scenarios** (CS01, CS03, CS05, CS08, CS14, EX01), one run each:
+
+  | Format | Cost | Time | Passed |
+  |---|---|---|---|
+  | Chat Completions | $0.052 | 169 s | 4/6 |
+  | Messages with caching and thinking off | $0.013 (**-75%**) | 99 s (**-41%**) | 3/6 |
+
+  Whether thinking off costs quality is open: one run each is within noise, and both runs had
+  the turn-ordering bug fixed on the M11 branch. Compare over several runs after M11 merges.
 
 ## Data note
 

@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     slm_model: str | None = None
     slm_api_key: SecretStr | None = None
     slm_send_tool_choice: bool = True  # Ollama does not support tool_choice: set false
+    # Anthropic-format providers (anthropic, aicredits). Thinking off: Claude Haiku 5.5 thinks by
+    # default, which costs time and tokens, and its blocks would have to be sent back with tool
+    # results. Use "default" for models that reject it (Claude Opus 5.5, Claude Sonnet 5.5).
+    llm_thinking: Literal["default", "disabled"] = "disabled"
+    llm_prompt_cache: bool = True  # cache the tools and the fixed policy (prefix caching)
     llm_max_output_tokens: int = Field(default=1024, ge=16)
     llm_request_timeout_seconds: float = Field(default=20.0, gt=0)
 

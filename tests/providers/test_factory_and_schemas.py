@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app.agent.llm import NullLLM
+from app.agent.llm import Message, NullLLM
 from app.agent.providers.anthropic import AnthropicLLM
 from app.agent.providers.common import portable_schema
 from app.agent.providers.factory import BrainConfigError, build_llm
@@ -44,7 +44,7 @@ def test_openai_and_anthropic_are_selectable():
     assert isinstance(anthropic, AnthropicLLM)
 
 
-def test_aicredits_uses_its_documented_openai_format_endpoint():
+def test_aicredits_uses_its_messages_endpoint_with_bearer_cache_and_no_thinking():
     llm = build_llm(
         _settings(
             brain="llm",
@@ -53,11 +53,29 @@ def test_aicredits_uses_its_documented_openai_format_endpoint():
             aicredits_api_key="ac-key",
         )
     )
-    assert isinstance(llm, OpenAICompatibleLLM) and llm.name == "aicredits"
-    assert "api.aicredits.in/v1/chat/completions" in repr(llm)
+    assert isinstance(llm, AnthropicLLM) and llm.name == "aicredits"
+    assert "https://api.aicredits.in/v1/messages" in repr(llm)
     assert "ac-key" not in repr(llm)
-    body = llm.build_request([], [])
-    assert body["max_tokens"] == 1024 and "max_completion_tokens" not in body
+    body = llm.build_request([Message("system", "Rules."), Message("user", "hi")], [])
+    assert body["thinking"] == {"type": "disabled"}
+    assert body["system"] == [
+        {"type": "text", "text": "Rules.", "cache_control": {"type": "ephemeral"}}
+    ]
+
+
+def test_thinking_and_caching_can_be_turned_back_on_and_off():
+    llm = build_llm(
+        _settings(
+            brain="llm",
+            llm_provider="anthropic",
+            llm_model="claude-opus-5-5",
+            anthropic_api_key="a",
+            llm_thinking="default",
+            llm_prompt_cache=False,
+        )
+    )
+    body = llm.build_request([Message("system", "Rules."), Message("user", "hi")], [])
+    assert "thinking" not in body and body["system"] == "Rules."
 
 
 def test_slm_uses_the_configured_server():

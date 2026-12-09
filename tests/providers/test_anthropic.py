@@ -104,3 +104,63 @@ def test_documented_error_shape(status, retryable):
         llm.next_step([Message("user", "x")], [])
     assert exc.value.retryable is retryable and "denied" in str(exc.value)
     assert "ak-secret" not in str(exc.value) and "ak-secret" not in repr(llm)
+
+
+def test_gateway_options_bearer_no_thinking_and_cached_policy_block():
+    """AICredits: Bearer auth; thinking off; the first system message (the fixed policy) is the
+    cache breakpoint and the per-turn state stays after it, uncached."""
+    seen = {}
+
+    def handler(request):
+        seen["headers"] = request.headers
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"content": [{"type": "text", "text": "Ji."}]})
+
+    llm = AnthropicLLM(
+        api_key="ac-secret",
+        model="anthropic/claude-haiku-5.5",
+        version="2026-10-21",
+        base_url="https://api.aicredits.in",
+        name="aicredits",
+        auth="bearer",
+        thinking="disabled",
+        cache_instructions=True,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    messages = [Message("system", "Policy."), Message("system", "State."), Message("user", "hi")]
+    assert llm.next_step(messages, [TOOL]) == Reply("Ji.")
+    headers, body = seen["headers"], seen["body"]
+    assert headers["authorization"] == "Bearer ac-secret" and "x-api-key" not in headers
+    assert body["thinking"] == {"type": "disabled"}
+    assert body["system"] == [
+        {"type": "text", "text": "Policy.", "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": "State."},
+    ]
+
+
+def test_thinking_blocks_in_a_reply_are_ignored():
+    body = {"content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": "Ji."}]}
+    step = _llm(lambda request: httpx.Response(200, json=body)).next_step(
+        [Message("user", "x")], []
+    )
+    assert step == Reply("Ji.")
+
+
+def test_errors_name_the_gateway_and_never_the_key():
+    llm = AnthropicLLM(
+        api_key="ac-secret",
+        model="m",
+        version="v",
+        name="aicredits",
+        auth="bearer",
+        client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda r: httpx.Response(402, json={"error": {"message": "low balance"}})
+            )
+        ),
+    )
+    with pytest.raises(ProviderError) as exc:
+        llm.next_step([Message("user", "x")], [])
+    assert str(exc.value).startswith("aicredits returned HTTP 402") and "ac-secret" not in str(
+        exc.value
+    )
