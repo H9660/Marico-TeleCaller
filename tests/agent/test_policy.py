@@ -45,3 +45,15 @@ def test_the_policy_says_replies_are_spoken():
     assert "spoken aloud" in POLICY_PROMPT and "no lists" in POLICY_PROMPT
     # Sarvam TTS: romanised Hindi "significantly reduces" quality (docs/integrations/sarvam.md)
     assert "own script" in POLICY_PROMPT and "Devanagari" in POLICY_PROMPT
+
+
+def test_an_ended_call_is_told_only_to_say_goodbye_never_a_reason():
+    """Live call, 2026-12-09: after end_call the model was given the abuse instruction and read
+    it out on a calm call. An ended call now gets only a goodbye instruction."""
+    from app.agent.policy import state_instructions
+    from app.agent.sentiment import SentimentState
+
+    text = state_instructions(SentimentState(), abuse_stopped=False, ended=True)
+    assert "goodbye" in text and "abusive" not in text.lower()
+    abusive = state_instructions(SentimentState(), abuse_stopped=True, ended=False)
+    assert "abusive" in abusive.lower()

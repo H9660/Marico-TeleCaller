@@ -786,7 +786,9 @@ submit). `end_call` fills in the order ID itself; the model need not pass it.
   language state (`preferred`, `current`, `previous`, `detected`, `confidence`, `awaiting_choice`).
   Since M11 it also returns `retailer_id`, `outcome`, `order_id`, the last 40 `turns`
   (`speaker`, `text`, `interrupted`; empty when transcripts are not stored) and `items` (order
-  lines with product names) for the demo page.
+  lines with product names) for the demo page. Each item has `line_value_inr`, with
+  `order_value_inr` for the total, at the distributor billing price. Once the order is
+  submitted, `items` show the order as placed and `order_submitted` is true.
 
 The language is decided by the backend's LanguageManager (ADR-015), never chosen by the model:
 an explicit request switches at once, an implicit change after two consecutive confident turns,
@@ -804,16 +806,17 @@ Expose a small, bounded tool set to the agent, backed by the APIs above:
 
   Tool name                          Backend operation
   ---------------------------------- -------------------------------------------------------------
-  `get_retailer_context`             Retrieve permitted retailer context
+  `get_retailer_context`             Retrieve permitted retailer context: history with product names, and orders placed on calls
   `find_products`                    Resolve spoken product text to SKU candidates (`GET /products/search`)
   `get_product_details`              Retrieve product catalogue details
+  `list_products`                    The catalogue, marked in stock or not at the mapped distributor (no stock counts)
   `get_recommendations`              Retrieve eligible recommendations
   `record_recommendation_response`   Record a suggestion as accepted/declined
   `check_inventory`                  Check mapped distributor inventory
   `resolve_quantity_unit`            Resolve quantity into the SKU selling unit, or ask to clarify
   `update_order_draft`               Add/replace a draft line (`mode`: `set` default, `add` only on explicit "more")
   `remove_order_item`                Remove a draft line
-  `validate_order`                   Validate draft
+  `validate_order`                   Validate draft; the call's first valid read-back also carries the backend's suggestions (ADR-006 amendment)
   `record_order_confirmation`        Confirm a specific draft version
   `submit_order`                     Submit confirmed order
   `schedule_callback`                Create callback
@@ -822,6 +825,7 @@ Expose a small, bounded tool set to the agent, backed by the APIs above:
   `record_market_insight`            Capture a non-order market signal (CS19)
   `end_call`                         Close the session with an outcome (`POST /call-sessions/{id}/complete`), e.g. `WRONG_PERSON` (CS15)
   `report_sentiment`                 Report perceived retailer sentiment; returns the call's level and effects (ADR-018)
+  `switch_language`                  Report the retailer's request for another language, missed by the word lists (ADR-015 amendment)
 
 Tools should return structured results. The agent may choose when to
 invoke them, but the backend enforces permissions, validation, state

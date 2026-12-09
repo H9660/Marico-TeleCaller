@@ -139,3 +139,19 @@ def test_a_language_asked_for_in_devanagari_is_recognised(text, language):
 def test_codemix_english_is_english():
     """Sarvam codemix returns English words in Latin script, so English is detectable."""
     assert detect_text("How many languages can you speak?").language == "English"
+
+
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        # Live call, 2026-12-09: a Gujarati speaker asking for Hindi in Gujarati script.
+        ("Okay હિન્દીમાં બાત કરો મેરે સે.", "Hindi"),
+        ("હા, હું હું છું. But હું હિન્દી બોલું છું.", "Hindi"),
+        ("હિન્દીમાં વાત કરો", "Hindi"),
+        ("અંગ્રેજીમાં વાત કરો", "English"),
+        ("ইংরেজিতে বলুন", "English"),
+        ("இந்தி", "Hindi"),
+    ],
+)
+def test_hindi_or_english_asked_for_in_another_script_is_recognised(text, language):
+    assert explicit_request(text) == language

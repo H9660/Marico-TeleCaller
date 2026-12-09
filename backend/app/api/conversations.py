@@ -5,11 +5,13 @@ standard envelope (core/errors.py). The retailer is identified by the call sessi
 anything in the request (ADR-003).
 """
 
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.agent.models import Conversation, ConversationTurn, ToolCallLog, turns_newest_first
@@ -130,10 +132,8 @@ def state(session_id: str, request: Request) -> dict[str, Any]:
             .order_by(*turns_newest_first())
             .limit(STATE_TURNS)
         ).all()
-        names = (
-            catalogue.get_products(session, {line.sku_id for line in draft.lines}) if draft else {}
-        )
         call = campaigns.get_session(session, session_id)
+        order = _order_panel(session, draft, session_id)
         return {
             "session_id": session_id,
             "retailer_id": call.retailer_id,
@@ -144,19 +144,7 @@ def state(session_id: str, request: Request) -> dict[str, Any]:
                 {"speaker": t.speaker, "text": t.text, "interrupted": t.interrupted}
                 for t in reversed(turns)
             ],
-            "items": [
-                {
-                    "sku_id": line.sku_id,
-                    "product": (
-                        f"{names[line.sku_id].product_name} {names[line.sku_id].pack_size}"
-                        if line.sku_id in names
-                        else line.sku_id
-                    ),
-                    "quantity": line.quantity,
-                    "selling_unit": line.selling_unit,
-                }
-                for line in (draft.lines if draft else [])
-            ],
+            **order,
             "state": conv.state,
             "sentiment_level": ["CALM", "IRRITATED", "ANGRY", "ABUSIVE"][conv.sentiment_level],
             "selling_paused": conv.selling_paused,
@@ -168,6 +156,51 @@ def state(session_id: str, request: Request) -> dict[str, Any]:
                 for c in calls
             ],
         }
+
+
+def _order_panel(session: Session, draft: DraftView | None, session_id: str) -> dict:
+    """The order panel: the draft being built, or once it is submitted, the order as placed.
+    Values use the distributor billing price, as the order record does (plan D-9)."""
+    placed = orders.order_ids_for_call(session, session_id) if draft is None else []
+    if placed:
+        record = orders.get_order(session, placed[-1])
+        return {
+            "items": [
+                {
+                    "sku_id": item.sku_id,
+                    "product": f"{item.product_name} {item.pack_size}",
+                    "quantity": item.quantity,
+                    "selling_unit": item.selling_unit,
+                    "line_value_inr": str(item.line_value_inr),
+                }
+                for item in record.items
+            ],
+            "order_value_inr": str(record.order_value_inr),
+            "order_submitted": True,
+        }
+    lines = draft.lines if draft else []
+    products = catalogue.get_products(session, {line.sku_id for line in lines})
+    items, total = [], Decimal(0)
+    for line in lines:
+        product = products.get(line.sku_id)
+        value = Decimal(line.quantity) * product.distributor_billing_price_inr if product else None
+        total += value or 0
+        items.append(
+            {
+                "sku_id": line.sku_id,
+                "product": f"{product.product_name} {product.pack_size}"
+                if product
+                else line.sku_id,
+                "quantity": line.quantity,
+                "selling_unit": line.selling_unit,
+                "line_value_inr": str(value) if value is not None else None,
+            }
+        )
+    return {
+        "items": items,
+        "order_value_inr": str(total) if items else None,
+        "order_submitted": False,
+    }
 
 
 @router.websocket("/{session_id}/ws")

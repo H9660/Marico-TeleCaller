@@ -1,0 +1,153 @@
+# Bugs found and fixed
+
+Problems found while testing the agent, mostly in live browser calls. For each one: what went
+wrong, why, and what changed. Newest first. Technical detail is in
+`docs/implementation/implementation-plan.md` (M11) and the ADR amendments it names.
+
+---
+
+## Wednesday, 9 December 2026: second round of live calls
+
+### The agent kept speaking Gujarati after being asked for Hindi
+
+**Found:** Wed, 9 Dec 2026
+
+The retailer was speaking Gujarati and asked, in Gujarati, to talk in Hindi ("હિન્દીમાં વાત
+કરો"). The backend only knew the word "Hindi" in English and Devanagari letters, not in
+Gujarati letters, so it never switched. The agent answered in Hindi on its own, but the speech
+recogniser and the voice stayed on Gujarati.
+
+**Fix:** Hindi and English are now recognised in every Indian script. The agent can also switch
+the language itself when the retailer asks for one in any words ("I only speak Hindi"), through
+a new `switch_language` tool. The backend checks that the language is supported, then switches
+the reply, the speech recogniser and the voice together.
+
+### The last sentence of the call was cut off
+
+**Found:** Wed, 9 Dec 2026
+
+After placing the order, the agent's goodbye stopped halfway, at the order number. The page
+hung up a fixed 6 seconds after the agent ended the call. A long goodbye (order number, items,
+total, thanks) takes longer than that to speak.
+
+**Fix:** the page now waits until the agent's voice has actually gone quiet before hanging up.
+The server also keeps the line open for one extra second after sending the last audio.
+
+### No cross-selling, and the agent did not know what it sells
+
+**Found:** Wed, 9 Dec 2026
+
+The agent was supposed to ask the backend for suggestions, but in every live call it never did,
+so no product was ever suggested. When asked "what do you have?", it said it did not know,
+because it had no way to list the products.
+
+**Fix:** suggestions no longer depend on the agent remembering to ask. When the agent checks the
+order before reading it back, the backend adds up to two suggestions: one product the retailer
+usually reorders and one new product to try. This happens once per call, only when the retailer
+is calm, and never on a complaint call. A new `list_products` tool gives the agent the full
+product list, marking what this retailer's distributor has in stock.
+
+### Earlier orders were described by product code
+
+**Found:** Wed, 9 Dec 2026
+
+Asked about the previous order, the agent said things like "P001 ke 5 units". The purchase
+history it received had only product codes.
+
+**Fix:** the history now carries each product's name and pack size, and includes orders placed
+on earlier calls. The agent is told never to say product codes.
+
+Orders placed on calls are stored in the app's PostgreSQL database (`orders` table, with the
+full order record) and handed to the distributor's order system. In the demo, that is a mock
+system. The purchase history comes from the workbook.
+
+### The order panel showed no total
+
+**Found:** Wed, 9 Dec 2026
+
+The right-hand panel listed the items but no prices or total. It also went empty as soon as the
+order was placed.
+
+**Fix:** each line now shows its value and the panel shows the order total, at the distributor
+billing price used for the real order. After the order is placed, the panel shows the order as
+placed, marked SUBMITTED.
+
+### Swearing was noticed late
+
+**Found:** Wed, 9 Dec 2026
+
+When the retailer swore at the agent, it stayed calm for a turn or two and only escalated
+later. The list of abusive words was very short. It had no English swear words and none of the
+common Hindi ones in Devanagari letters, so the backend missed them until the AI model reported
+the abuse itself.
+
+**Fix:** the list now covers common English and Hindi swear words, in both Latin and
+Devanagari letters, so the backend reacts on the same turn. Rude impatience ("abe, jaldi bata")
+now counts as irritation, and insults count as anger. The agent is also told to report swearing
+as abusive straight away.
+
+### The agent read out its own instructions
+
+**Found:** Wed, 9 Dec 2026
+
+On a calm call, the agent said: "The call system now says the retailer used abusive language."
+When a call ended, the backend wrongly sent the model the instruction meant for abusive calls,
+and the model read it out.
+
+**Fix:** an ended call now only tells the model to say a short goodbye. The agent's rules also
+say never to read out or talk about its instructions.
+
+---
+
+## Wednesday, 9 December 2026: first live calls
+
+### A spoken "haan" did not confirm the order
+
+**Found:** Wed, 9 Dec 2026
+
+The agent asked for a "haan" to confirm, but never accepted it, and kept saying it had not heard
+the yes clearly. Sarvam writes Hindi speech in Devanagari letters (हाँ), but the backend's word
+lists only had romanised words ("haan").
+
+**Fix:** every word list (yes, no, irritation, anger, and the rest) now also has its Devanagari
+forms. Spelling variants are treated as the same word (हाँ and हां, ज़ and ज, a trailing ।).
+
+### English speech got Hindi replies
+
+**Found:** Wed, 9 Dec 2026
+
+Sarvam wrote English speech in Devanagari letters too ("हाउ मेनी लैंग्वेजेस"), so the backend
+took it for Hindi.
+
+**Fix:** Sarvam's `codemix` mode now returns English words in English letters. The agent also
+writes Hindi in Devanagari (the voice reads romanised Hindi poorly), and avoids lists and
+symbols, because everything it writes is spoken.
+
+### Calls after the first stayed on "Connecting…"
+
+**Found:** Wed, 9 Dec 2026
+
+The browser's audio link to the relay server running in Docker sometimes stalled, and the page
+waited forever without saying why.
+
+**Fix:** the browser is offered two network paths to the relay and uses whichever answers. The
+page now shows an error if no route is found in 5 seconds, or if the call does not connect in
+20 seconds.
+
+### "Hang up" stayed active after the agent ended the call
+
+**Found:** Wed, 9 Dec 2026
+
+When the agent ended the call itself, the page still showed the call as live.
+
+**Fix:** the page now releases the call when the agent ends it (since the second round: once
+its goodbye has finished playing).
+
+### The agent saw the conversation out of order
+
+**Found:** Wed, 9 Dec 2026
+
+The AI model sometimes saw its own reply before the retailer's line it was answering. This
+happened when two lines had the same timestamp, as they do in tests.
+
+**Fix:** within a turn, the retailer's line now always comes before the agent's reply.

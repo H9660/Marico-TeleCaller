@@ -229,7 +229,7 @@ def test_retailer_id_proposed_by_the_model_is_rejected_and_changes_nothing(
 def test_tool_schemas_offer_no_retailer_or_distributor_field():
     """Plan M8 acceptance: retailer_id is absent from every schema the model sees."""
     specs = tool_specs()
-    assert len(specs) == 18
+    assert len(specs) == 20  # api_design §13
     for spec in specs:
         properties = spec.parameters.get("properties", {})
         assert "retailer_id" not in properties and "distributor_id" not in properties, spec.name
@@ -693,3 +693,161 @@ def test_history_keeps_the_retailer_line_before_the_agent_reply_on_a_fixed_clock
     _turn(db_session, clock, adapter, call, llm, "Parachute chahiye")
     roles = [m.role for m in llm.calls[0][0] if m.role != "system"]
     assert roles == ["assistant", "user", "assistant", "user"]
+
+
+# --- live-call findings, 2026-12-09 -------------------------------------------------------
+
+
+def test_list_products_gives_the_catalogue_with_this_distributors_stock(
+    db_session, clock, adapter, call
+):
+    """The agent could not say what it sells. It now lists the catalogue, marked in stock or
+    not at the retailer's own distributor (mock data: one product out of stock)."""
+    db_session.get(DistributorInventory, ("D001", "P002")).available_stock_units = 0
+    _open(db_session, clock, adapter, call)
+    result = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([tool("list_products"), reply("Parachute, Saffola aur Set Wet hain.")]),
+        "aapke paas kya kya hai",
+    )
+    products = {p["sku_id"]: p for p in result.tool_calls[0].data["products"]}
+    assert len(products) == 20
+    assert products["P001"]["in_stock"] is True and products["P002"]["in_stock"] is False
+    assert products["P001"]["product_name"] == "Parachute Coconut Oil"
+    assert "available_units" not in products["P001"]  # stock counts stay with check_inventory
+
+
+def test_retailer_context_names_products_and_includes_orders_placed_on_calls(
+    db_session, clock, adapter, call
+):
+    """The agent described an earlier order as 'P001 ke 5 units'. History now carries product
+    names, and orders placed on earlier calls are included."""
+    _open(db_session, clock, adapter, call)
+    _confirm_identity(db_session, clock, adapter, call)
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([tool("update_order_draft", **ORDER_LINE), tool("validate_order"), reply("OK?")]),
+        "Parachute 500 ml ke das",
+    )
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([tool("record_order_confirmation"), tool("submit_order"), reply("Ho gaya.")]),
+        "haan, confirm kar do",
+    )
+    asked = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([tool("get_retailer_context"), reply("Aapne Parachute liya tha.")]),
+        "pichhla order kya tha",
+    )
+    context = asked.tool_calls[0].data
+    assert context["purchase_history"]
+    assert all(entry.get("product_name") for entry in context["purchase_history"])
+    placed = context["orders_placed_on_calls"]
+    assert placed[0]["items"] == [
+        {
+            "product_name": "Parachute Coconut Oil",
+            "pack_size": "500 ml",
+            "quantity": 10,
+            "selling_unit": "piece",
+        }
+    ]
+    assert placed[0]["order_value_inr"] == "1760.00"
+
+
+def _build_and_validate(db_session, clock, adapter, call, utterance="Parachute 500 ml ke das"):
+    return _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([tool("update_order_draft", **ORDER_LINE), tool("validate_order"), reply("OK?")]),
+        utterance,
+    )
+
+
+def _validate_data(result):
+    return next(c for c in result.tool_calls if c.name == "validate_order").data
+
+
+def test_the_first_read_back_brings_the_backends_suggestions_once(db_session, clock, adapter):
+    """No suggestion was ever made in live calls: the model never asked for one. The backend
+    now attaches them to the first valid read-back, and logs them."""
+    call = live_session(db_session, "R003", clock)  # R003 has a workbook cross-sell opportunity
+    _open(db_session, clock, adapter, call)
+    _confirm_identity(db_session, clock, adapter, call)
+    first = _validate_data(_build_and_validate(db_session, clock, adapter, call))
+    kinds = [s["kind"] for s in first["suggestions"]]
+    assert 1 <= len(kinds) <= 2 and "CROSS_SELL" in kinds
+    assert all(s["product_name"] and s["pack_size"] and s["reason"] for s in first["suggestions"])
+    logged = db_session.scalars(select(SuggestionLog).where(SuggestionLog.session_id == call)).all()
+    assert sorted(row.sku_id for row in logged) == sorted(s["sku_id"] for s in first["suggestions"])
+
+    again = _validate_data(_build_and_validate(db_session, clock, adapter, call, "das hi rakho"))
+    assert "suggestions" not in again  # once per call
+
+
+def test_no_suggestions_before_the_retailer_is_identified(db_session, clock, adapter):
+    call = live_session(db_session, "R003", clock)
+    _open(db_session, clock, adapter, call)
+    assert "suggestions" not in _validate_data(
+        _build_and_validate(db_session, clock, adapter, call)
+    )
+
+
+def test_no_suggestions_to_an_irritated_retailer(db_session, clock, adapter):
+    call = live_session(db_session, "R003", clock)
+    _open(db_session, clock, adapter, call)
+    _confirm_identity(db_session, clock, adapter, call)
+    result = _build_and_validate(db_session, clock, adapter, call, "baar baar mat pucho, das bhejo")
+    assert result.sentiment_level == "IRRITATED"
+    assert "suggestions" not in _validate_data(result)
+
+
+def test_no_suggestions_on_a_call_with_a_complaint(db_session, clock, adapter):
+    call = live_session(db_session, "R003", clock)
+    _open(db_session, clock, adapter, call)
+    _confirm_identity(db_session, clock, adapter, call)
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM(
+            [
+                tool(
+                    "escalate_to_human",
+                    reason_code="PREVIOUS_ORDER_COMPLAINT",
+                    summary="Last delivery was short.",
+                ),
+                reply("Maaf kijiye, maine darj kar liya."),
+            ]
+        ),
+        "pichhli baar maal kam aaya tha",
+    )
+    assert "suggestions" not in _validate_data(
+        _build_and_validate(db_session, clock, adapter, call)
+    )
+
+
+def test_after_end_call_the_model_is_only_told_to_say_goodbye(db_session, clock, adapter, call):
+    """The agent read out 'the call system now says the retailer used abusive language' on a
+    calm call: an ended call reused the abuse instruction. It now says only goodbye."""
+    _open(db_session, clock, adapter, call)
+    llm = FakeLLM([tool("end_call", outcome="NO_ORDER"), reply("Dhanyavaad, namaste.")])
+    result = _turn(db_session, clock, adapter, call, llm, "abhi kuch nahi chahiye, bye")
+    assert result.ended and result.sentiment_level == "CALM"
+    tool_message = next(m for m in llm.calls[-1][0] if m.role == "tool")
+    assert "goodbye" in tool_message.content
+    assert "abusive" not in tool_message.content.lower()

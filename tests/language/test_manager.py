@@ -14,6 +14,7 @@ from app.language.manager import (
     SpeechLanguage,
     initial_state,
     observe,
+    request,
 )
 
 HINDI = initial_state("Hindi")
@@ -228,3 +229,25 @@ def test_every_sequence_of_turns_stays_in_a_spoken_language(preferred):
         for text, speech in sequence:
             state = observe(state, text, speech=speech).state
             assert state.current in SPOKEN
+
+
+def test_a_request_reported_by_the_model_switches_at_once():
+    """ADR-015 amendment (2026-12-09): the agent model reports a request the word lists
+    missed; it switches immediately, like any explicit request."""
+    gujarati = initial_state("Gujarati")
+    decision = request(gujarati, "Hindi", Source.MODEL)
+    assert decision.state.current == "Hindi" and decision.state.previous == "Gujarati"
+    assert decision.reason == Reason.EXPLICIT and decision.source == Source.MODEL
+
+
+def test_a_model_request_answers_the_hindi_or_english_question():
+    awaiting = initial_state("Assamese")
+    decision = request(awaiting, "English", Source.MODEL)
+    assert decision.state.current == "English" and decision.reason == Reason.CHOICE
+    assert decision.state.awaiting_choice is False
+
+
+def test_a_model_request_for_a_language_that_cannot_be_spoken_changes_nothing():
+    decision = request(HINDI, "Assamese", Source.MODEL)
+    assert decision.state == HINDI and decision.unsupported == "Assamese"
+    assert decision.reason is None

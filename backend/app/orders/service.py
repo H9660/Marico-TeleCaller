@@ -527,3 +527,14 @@ def order_ids_for_call(session: Session, call_session_id: str) -> list[str]:
             .order_by(Order.submitted_at, Order.order_id)
         )
     )
+
+
+def recent_orders(session: Session, retailer_id: str, limit: int = 3) -> list[OrderRecord]:
+    """The retailer's most recent orders placed through calls, newest first."""
+    rows = session.scalars(
+        select(Order)
+        .where(Order.retailer_id == retailer_id)
+        .order_by(Order.submitted_at.desc(), Order.order_id.desc())
+        .limit(limit)
+    )
+    return [OrderRecord.model_validate(row.record) for row in rows]

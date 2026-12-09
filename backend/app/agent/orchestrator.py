@@ -598,8 +598,9 @@ def run_turn(
                 # system messages mid-conversation (ADR-019).
                 policy = state_instructions(
                     tracker.state,
-                    abuse_stopped=conv.abuse_escalated or conv.ended,
+                    abuse_stopped=conv.abuse_escalated,
                     identity=conv.identity,
+                    ended=conv.ended,
                 )
                 if policy != last_policy:
                     payload["policy_update"] = policy
@@ -613,6 +614,8 @@ def run_turn(
                 )
     except (LLMError, AppError):
         reply_text = None
+    if ctx.language_switched:  # the retailer asked for a language the word lists missed
+        spoken = language.get_language(session, session_id)
     if reply_text is None:
         fallback = True
         reply_text = FALLBACK_REPLIES.get(spoken.current, FALLBACK_REPLY)

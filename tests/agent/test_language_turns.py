@@ -216,3 +216,55 @@ def test_a_configured_brain_gets_a_classifier_of_its_own(test_settings):
     app = create_app(settings, llm=llm)
     classifier = app.state.language_classifier
     assert isinstance(classifier, LLMLanguageClassifier) and classifier._llm is not llm
+
+
+# --- the model reports a request the word lists missed (ADR-015 amendment, 2026-12-09) -----
+
+
+@pytest.mark.db
+def test_the_model_switches_the_language_when_the_retailer_asks_in_other_words(
+    db_session, clock, adapter, call
+):
+    _open(db_session, clock, adapter, call)
+    asked = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([tool("switch_language", language="English"), reply("Sure, let us talk.")]),
+        "mujhe yeh bhasha samajh nahi aati yaar",  # no language named: the word lists miss it
+    )
+    assert asked.tool_calls[0].ok and asked.tool_calls[0].data["language"] == "English"
+    assert asked.language == "English"  # this reply and the voice already use it
+    assert language.get_language(db_session, call).current == "English"
+    events = language.list_events(db_session, call)
+    assert [(e.from_language, e.to_language, e.reason, e.source) for e in events] == [
+        ("Hindi", "English", "EXPLICIT", "MODEL")
+    ]
+
+
+@pytest.mark.db
+def test_the_model_cannot_switch_to_a_language_that_cannot_be_spoken(
+    db_session, clock, adapter, call
+):
+    _open(db_session, clock, adapter, call)
+    result = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([tool("switch_language", language="Assamese"), reply("Hindi ya English?")]),
+        "Axomiya kobo pare?",
+    )
+    assert result.tool_calls[0].code == "LANGUAGE_NOT_SPOKEN"
+    assert result.language == "Hindi" and language.list_events(db_session, call) == []
+
+
+@pytest.mark.db
+def test_the_model_cannot_switch_the_language_unasked_on_the_greeting(
+    db_session, clock, adapter, call
+):
+    open_conversation(db_session, clock, call)
+    llm = FakeLLM([tool("switch_language", language="English"), reply("Hello.")])
+    result = _turn(db_session, clock, adapter, call, llm, None)
+    assert result.tool_calls[0].code == "NO_REQUEST" and result.language == "Hindi"

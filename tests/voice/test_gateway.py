@@ -11,7 +11,13 @@ import os
 import pytest
 
 from app.voice.audio import duration, silence, tone
-from app.voice.gateway import AgentReply, VoiceSession, segments_of, split_sentences
+from app.voice.gateway import (
+    END_TAIL_S,
+    AgentReply,
+    VoiceSession,
+    segments_of,
+    split_sentences,
+)
 from app.voice.speech import FakeSTT, FakeTTS
 from app.voice.transport import FakeTransport
 
@@ -245,6 +251,23 @@ def test_the_agent_ending_the_call_closes_the_session_after_playback(kind):
 
     run(session, script)  # ends without a hang-up
     assert transport.closed and session.timings[-1].sentences_heard == 1
+
+
+def test_the_line_stays_open_briefly_after_the_goodbye_so_it_is_not_cut_off(kind):
+    """Live call, 2026-12-09: the closing sentence was cut off mid-word. The connection now
+    stays open a moment after the goodbye was sent, while the retailer's side plays it out."""
+    session, transport, stt, tts, conversation = make(
+        kind, ["Namaste ji.", "Dhanyavaad, namaste."], transcripts=["Bas itna hi"], end_on=2
+    )
+
+    async def script():
+        await until(lambda: len(session.timings) == 1)
+        await transport.say(SPOKEN)
+        await until(lambda: len(session.timings) == 2)  # the goodbye has been sent in full
+        assert not transport.closed
+        await until(lambda: transport.closed, timeout=END_TAIL_S + 2)
+
+    run(session, script)
 
 
 def test_hanging_up_mid_reply_marks_it_unheard(kind):

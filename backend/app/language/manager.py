@@ -7,6 +7,10 @@ Signals, in order:
 4. A model, only for a turn the text signal cannot settle (ambiguous or code-mixed) and only
    when a change of language is possible. It is optional; without it such a turn is neutral.
 
+The agent model may also report an explicit request the word lists missed ("I can only speak
+Hindi", in any language or script), through the switch_language tool (`request`, source
+MODEL; ADR-015 amendment, 2026-12-09). It switches at once, like any explicit request.
+
 An implicit change needs SWITCH_AFTER_TURNS consecutive turns in the new language. A turn in
 the current language, or one mixing languages, breaks the run; a turn with no signal ("ok",
 "12") leaves it as it is. A language that cannot be spoken (plan D-8) is never switched to.
@@ -119,6 +123,14 @@ def _detect(
     return detection, Source.TEXT
 
 
+def request(state: LanguageState, language: str, source: Source) -> Decision:
+    """The retailer asked for `language`: switch at once if it can be spoken."""
+    if language not in SPOKEN:
+        return Decision(state, source=source, unsupported=language)
+    reason = Reason.CHOICE if state.awaiting_choice else Reason.EXPLICIT
+    return _settle(state, language, reason, source)
+
+
 def observe(
     state: LanguageState,
     text: str,
@@ -129,10 +141,7 @@ def observe(
     """The language state after one retailer turn."""
     requested = explicit_request(text)
     if requested is not None:
-        if requested not in SPOKEN:
-            return Decision(state, source=Source.REQUEST, unsupported=requested)
-        reason = Reason.CHOICE if state.awaiting_choice else Reason.EXPLICIT
-        return _settle(state, requested, reason, Source.REQUEST)
+        return request(state, requested, Source.REQUEST)
 
     detection, source = _detect(state, text, speech, classify)
     language = detection.language

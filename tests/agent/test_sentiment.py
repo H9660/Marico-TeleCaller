@@ -152,3 +152,37 @@ def test_a_devanagari_identity_answer_and_apology():
     assert detect_signals("हाँ जी, आप मेरे से बात कर रहे हैं।").identity_confirmed
     assert detect_signals("गलत नंबर है").identity_denied
     assert is_apology("माफ़ कीजिए, आपकी बात सुनाई नहीं दी")
+
+
+# --- live-call findings, 2026-12-09: swearing was missed until the model reported it --------
+
+
+@pytest.mark.parametrize(
+    "utterance",
+    [
+        "Speak in English, bitch.",  # English swearing (live call: missed for two turns)
+        "You are just a fucking time pass machine.",
+        "आप एक number के मादरचोद आदमी हैं",  # a Devanagari slur (live call: missed)
+        "tu chutiya hai kya",
+    ],
+)
+def test_swearing_in_english_hindi_and_devanagari_is_abusive_at_once(utterance):
+    assert detect_signals(utterance).level == Level.ABUSIVE
+
+
+@pytest.mark.parametrize(
+    ("utterance", "level"),
+    [
+        ("Abe jaldi bata kya hai tere paas?", Level.IRRITATED),  # impatience at the agent
+        ("अरे जल्दी बता, मेरे को time नहीं है", Level.IRRITATED),
+        ("आप बेकार हो बिल्कुल", Level.ANGRY),
+    ],
+)
+def test_rude_impatience_and_insults_raise_the_level(utterance, level):
+    assert detect_signals(utterance).level == level
+
+
+def test_asking_for_quick_delivery_is_not_irritation():
+    """'Fatafat bhej do' (send it quickly) is an ordinary order, not impatience at the agent."""
+    assert detect_signals("Parachute ke 10 piece fatafat bhej do").level == Level.CALM
+    assert detect_signals("फटाफट भेज दो").level == Level.CALM

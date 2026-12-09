@@ -622,7 +622,27 @@ problems were found and fixed on the branch:
    - It shows an error if no relay address arrives in 5 s, or the call is not connected in 20 s.
    - Measured: 3 consecutive calls connected in about 2 s each and greeted in about 4 s.
 4. **"Hang up" stayed active after the agent ended the call.** Fix: the page releases the call
-   6 s after the agent ends it, once the goodbye has played.
+   6 s after the agent ends it, once the goodbye has played (replaced in the second round, item 2).
+
+**Second round of live calls (2026-12-09):** six problems found and fixed on the branch.
+1. **A request for Hindi made in Gujarati was missed.** Fix: Hindi and English named in every
+   script, and a `switch_language` tool for requests the word lists still miss (ADR-015
+   amendment). The tool count goes from 18 to 20 (api_design §13).
+2. **The closing sentence was cut off.** The page released the call 6 s after the agent ended
+   it, before a long goodbye had finished. Fix: the page waits until the agent's audio has been
+   quiet for 1.5 s, and the server keeps the line open 1 s after the last audio is sent.
+3. **No suggestion was ever made, and the agent could not say what it sells.** Fix: the first
+   valid read-back carries the backend's suggestions (ADR-006 amendment), and a
+   `list_products` tool gives the catalogue with this distributor's stock.
+4. **Earlier orders were described by product code.** Fix: `get_retailer_context` names every
+   product and includes orders placed on earlier calls.
+5. **The order panel had no value, and emptied once the order was submitted.** Fix: line values
+   and the total, at the billing price; after submission, the order as placed.
+6. **Swearing was noticed late, and the agent read out its own instructions.** Fix: English and
+   Hindi swear words (Latin and Devanagari) in the abuse list. An ended call no longer reuses
+   the abuse instruction, and the prompt forbids reading instructions out.
+
+Plain-language log of every bug and fix: `bugs found and fixed.md`.
 
 Still open for acceptance: a full order by voice in Hindi and in English, and the 30-turn latency
 baseline.

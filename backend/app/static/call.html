@@ -55,6 +55,7 @@
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
   th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  tfoot th { color: inherit; font-weight: 600; font-size: 13px; border-top: 1px solid var(--line, #ddd); }
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
   #tools { font: 12px/1.5 ui-monospace, Consolas, monospace; max-height: 220px; overflow: auto; }
   #tools .bad { color: var(--bad); }
@@ -106,8 +107,10 @@
     </div>
     <div class="card">
       <h2>Order <span id="draftStatus" class="pill"></span></h2>
-      <table><thead><tr><th>Product</th><th class="num">Qty</th><th>Unit</th></tr></thead>
-        <tbody id="items"><tr><td colspan="3" class="empty">Empty</td></tr></tbody></table>
+      <table><thead><tr><th>Product</th><th class="num">Qty</th><th>Unit</th><th class="num">Value</th></tr></thead>
+        <tbody id="items"><tr><td colspan="4" class="empty">Empty</td></tr></tbody>
+        <tfoot id="total"></tfoot></table>
+      <p class="note">Values at the distributor billing price.</p>
     </div>
     <div class="card">
       <h2>Backend tool calls</h2>
@@ -120,8 +123,10 @@
 const $ = (id) => document.getElementById(id);
 const api = "/api/v1";
 let retailers = [], sessionId = null, mode = null, pc, dc, mic, pinger, poller, connectTimer, voiceEnabled = false;
-let endingTimer = null;
-const GOODBYE_MS = 6000;   // let the agent's goodbye finish playing before releasing the call
+let endingTimer = null, audioCtx = null;
+// After the agent ends the call, release it once its goodbye has finished playing: when the
+// agent's audio has been quiet for QUIET_MS after speaking, or never started in NO_AUDIO_MS.
+const QUIET_MS = 1500, NO_AUDIO_MS = 10000, GOODBYE_MAX_MS = 60000, QUIET_LEVEL = 0.01;
 const CONNECT_MS = 20000;  // give up on a voice connection that never comes up
 
 function setStatus(text) { $("status").textContent = text; }
@@ -148,6 +153,28 @@ function showRetailer(id) {
     `<dt>Segment</dt><dd>${esc(r.segment)}</dd>`;
 }
 
+const rupees = (v) => v == null ? "-" : "₹" + Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function releaseAfterGoodbye() {
+  const done = () => { finish(); setStatus("The agent ended the call."); };
+  const stream = $("remote").srcObject;
+  if (!stream) { done(); return; }
+  audioCtx = new AudioContext();
+  const analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 1024;
+  audioCtx.createMediaStreamSource(stream).connect(analyser);
+  const samples = new Float32Array(analyser.fftSize);
+  const start = performance.now();
+  let spoke = false, lastSound = start;
+  endingTimer = setInterval(() => {
+    analyser.getFloatTimeDomainData(samples);
+    const level = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
+    const now = performance.now();
+    if (level > QUIET_LEVEL) { spoke = true; lastSound = now; }
+    if ((spoke && now - lastSound > QUIET_MS) || (!spoke && now - start > NO_AUDIO_MS) || now - start > GOODBYE_MAX_MS) done();
+  }, 100);
+}
+
 function render(s) {
   const turns = s.turns || [];
   if (turns.length) {
@@ -164,9 +191,10 @@ function render(s) {
   $("selling").textContent = s.selling_paused ? "Paused" : "Allowed";
   const items = s.items || [];
   $("items").innerHTML = items.length ? items.map((i) =>
-    `<tr><td>${esc(i.product)}</td><td class="num">${esc(i.quantity)}</td><td>${esc(i.selling_unit)}</td></tr>`).join("")
-    : `<tr><td colspan="3" class="empty">Empty</td></tr>`;
-  $("draftStatus").textContent = s.draft ? `${s.draft.status} v${s.draft.version}` : "";
+    `<tr><td>${esc(i.product)}</td><td class="num">${esc(i.quantity)}</td><td>${esc(i.selling_unit)}</td><td class="num">${rupees(i.line_value_inr)}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="empty">Empty</td></tr>`;
+  $("total").innerHTML = s.order_value_inr ? `<tr><th colspan="3">Total</th><th class="num">${rupees(s.order_value_inr)}</th></tr>` : "";
+  $("draftStatus").textContent = s.order_submitted ? "SUBMITTED" : s.draft ? `${s.draft.status} v${s.draft.version}` : "";
   $("tools").innerHTML = (s.tool_calls || []).slice().reverse().map((c) =>
     `<div class="${c.code === "OK" ? "" : "bad"}">${esc(c.name)} → ${esc(c.code)} <span class="note">${esc(c.latency_ms)} ms</span></div>`).join("") || "-";
   if (s.ended) {
@@ -175,8 +203,8 @@ function render(s) {
     $("orderId").textContent = s.order_id || "none";
     if (mode === "text") { setStatus("The agent ended the call."); finish(); }
     else if (mode === "voice" && !endingTimer) {
-      setStatus("The agent ended the call.");
-      endingTimer = setTimeout(() => { finish(); setStatus("The agent ended the call."); }, GOODBYE_MS);
+      setStatus("The agent is saying goodbye…");
+      releaseAfterGoodbye();
     }
   }
 }
@@ -283,8 +311,9 @@ async function sendTurn(ev) {
 }
 
 function finish() {
-  clearInterval(pinger); clearInterval(poller); clearTimeout(connectTimer); clearTimeout(endingTimer);
+  clearInterval(pinger); clearInterval(poller); clearTimeout(connectTimer); clearInterval(endingTimer);
   endingTimer = null;
+  if (audioCtx) { audioCtx.close(); audioCtx = null; }
   if (mic) mic.getTracks().forEach((t) => t.stop());
   if (pc) pc.close();
   pc = dc = mic = null; mode = null;

@@ -125,8 +125,10 @@ def test_start_a_call_over_http_and_watch_its_state(test_settings, db_engine, co
                 "product": "Parachute Coconut Oil 500 ml",
                 "quantity": 10,
                 "selling_unit": "piece",
+                "line_value_inr": "1760.00",  # 10 x the billing price, as the order record
             }
         ]
+        assert state["order_value_inr"] == "1760.00" and state["order_submitted"] is False
         assert client.get("/call").status_code == 200
 
 
@@ -138,3 +140,41 @@ def test_http_refuses_do_not_call_and_malformed_ids(test_settings, db_engine):
         assert bad.status_code == 422
         extra = client.post("/api/v1/calls/browser", json={"retailer_id": "R002", "x": 1})
         assert extra.status_code == 422
+
+
+def test_the_order_panel_keeps_the_submitted_order_and_its_total(
+    test_settings, db_engine, committed
+):
+    """Once submitted, the draft is cleared for a next order; the panel shows the order as
+    placed, with its value, instead of going empty (live-call finding, 2026-12-09)."""
+
+    def call(name, **arguments):
+        return ToolCalls((ToolCall(id=f"c_{name}", name=name, arguments=arguments),))
+
+    llm = FakeLLM(
+        [
+            Reply("Namaste."),
+            call("update_order_draft", sku_id="P001", quantity=10, selling_unit="piece"),
+            call("validate_order"),
+            Reply("Parachute 500 ml, 10 piece. Confirm karun?"),
+            call("record_order_confirmation"),
+            call("submit_order"),
+            Reply("Order lag gaya hai."),
+        ]
+    )
+    with TestClient(_app(test_settings, db_engine, llm)) as client:
+        session_id = client.post("/api/v1/calls/browser", json={"retailer_id": "R002"}).json()[
+            "session_id"
+        ]
+        client.post(f"/api/v1/conversations/{session_id}/open")
+        turns = f"/api/v1/conversations/{session_id}/turns"
+        client.post(turns, json={"utterance": "Haan ji, Parachute 500 ml ke 10 piece"})
+        done = client.post(turns, json={"utterance": "haan, confirm kar do"}).json()
+        assert done["submitted_order"] is not None and done["draft"] is None
+
+        state = client.get(f"/api/v1/conversations/{session_id}/state").json()
+        assert state["order_submitted"] is True
+        assert state["order_value_inr"] == "1760.00"
+        assert [(i["product"], i["quantity"], i["line_value_inr"]) for i in state["items"]] == [
+            ("Parachute Coconut Oil 500 ml", 10, "1760.00")
+        ]

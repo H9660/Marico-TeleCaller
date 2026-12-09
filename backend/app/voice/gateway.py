@@ -45,6 +45,9 @@ log = logging.getLogger(__name__)
 
 INPUT_FRAME_MS = 100  # Sarvam STT: ~100 ms frames advised, over 500 ms rejected
 HEARD_TOLERANCE_S = 0.05  # a sentence counts as heard if at most this much was left unplayed
+# When the agent ends the call, the connection stays open this long after the goodbye has been
+# sent, so the audio still buffered on the retailer's side plays out instead of being cut off.
+END_TAIL_S = 1.0
 
 # --- the conversation the gateway serves --------------------------------------------------
 
@@ -158,6 +161,7 @@ class VoiceSession:
         on_timing: Callable[[TurnTiming], Awaitable[None] | None] | None = None,
         clock: Callable[[], float] = time.monotonic,
         input_frame_ms: int = INPUT_FRAME_MS,
+        end_tail_s: float = END_TAIL_S,
     ) -> None:
         self.transport = transport
         self.stt = stt
@@ -168,6 +172,7 @@ class VoiceSession:
         self._on_timing = on_timing
         self._clock = clock
         self._frame_ms = input_frame_ms
+        self._end_tail_s = end_tail_s
         self._stream: STTStream | None = None
         self._reply: asyncio.Task | None = None
         self._current: _Speaking | None = None
@@ -186,6 +191,8 @@ class VoiceSession:
         self._start_reply(self.conversation.open, opening=True, started=self._clock())
         ended = asyncio.create_task(self._ended.wait())
         await asyncio.wait({audio, ended}, return_when=asyncio.FIRST_COMPLETED)
+        if self._ended.is_set() and not audio.done():  # the agent ended it: let the goodbye land
+            await asyncio.wait({audio}, timeout=self._end_tail_s)
         await self._interrupt(self._clock(), clear=False)  # stop speaking on hang-up
         for task in (audio, ended):
             task.cancel()

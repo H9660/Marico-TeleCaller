@@ -12,12 +12,16 @@ from sqlalchemy.orm import Session
 from app.core.clock import Clock
 from app.core.errors import AppError
 from app.core.ids import IdPrefix, new_id
+from app.language.codes import LANGUAGE_CODES
 from app.language.manager import (
     Classifier,
+    Decision,
     LanguageState,
+    Source,
     SpeechLanguage,
     initial_state,
     observe,
+    request,
 )
 from app.language.models import CallLanguage, LanguageEvent
 from app.language.schemas import LanguageEventView, LanguageTurn, LanguageView
@@ -90,18 +94,14 @@ def get_language(session: Session, session_id: str) -> LanguageView:
     return _view(_row(session, session_id))
 
 
-def observe_turn(
+def _apply(
     session: Session,
     clock: Clock,
     session_id: str,
     turn_no: int,
-    text: str,
-    *,
-    speech: SpeechLanguage | None = None,
-    classify: Classifier | None = None,
+    row: CallLanguage,
+    decision: Decision,
 ) -> LanguageTurn:
-    row = _row(session, session_id, lock=True)
-    decision = observe(_state(row), text, speech=speech, classify=classify)
     state = decision.state
     row.current = state.current
     row.previous = state.previous
@@ -132,6 +132,35 @@ def observe_turn(
         source=decision.source.value if decision.source else None,
         unsupported=decision.unsupported,
     )
+
+
+def observe_turn(
+    session: Session,
+    clock: Clock,
+    session_id: str,
+    turn_no: int,
+    text: str,
+    *,
+    speech: SpeechLanguage | None = None,
+    classify: Classifier | None = None,
+) -> LanguageTurn:
+    row = _row(session, session_id, lock=True)
+    decision = observe(_state(row), text, speech=speech, classify=classify)
+    return _apply(session, clock, session_id, turn_no, row, decision)
+
+
+def request_language(
+    session: Session, clock: Clock, session_id: str, turn_no: int, language: str
+) -> LanguageTurn:
+    """The agent model heard the retailer ask for `language` (tool switch_language). A request
+    switches at once; a language that cannot be spoken is reported, never switched to."""
+    if language not in LANGUAGE_CODES:
+        raise AppError(
+            "UNKNOWN_LANGUAGE", "That language is not known.", details={"language": language}
+        )
+    row = _row(session, session_id, lock=True)
+    decision = request(_state(row), language, Source.MODEL)
+    return _apply(session, clock, session_id, turn_no, row, decision)
 
 
 def list_events(session: Session, session_id: str) -> list[LanguageEventView]:

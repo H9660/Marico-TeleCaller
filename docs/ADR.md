@@ -245,6 +245,15 @@ the synthetic dataset. - Prevents unsupported recommendations.
 **Negative** - Less adaptive than a trained recommendation model. - Rule
 thresholds need calibration and may initially be simple.
 
+**Amendment (2026-12-09, M11 live calls): the backend decides when to suggest.** In every live
+browser call the model never called `get_recommendations`, so no suggestion was ever made.
+The backend now attaches the engine's suggestions (at most two: a replenishment and, where
+there is one, one cross-sell, plan A-7) to the result of the call's first valid
+`validate_order`, which always precedes the read-back, and logs them. It does so only once
+per call, only to a retailer whose identity is confirmed, who is calm and whose selling is not
+paused, and never on a call with a previous-order complaint. The model still words the
+suggestion; `get_recommendations` remains available.
+
 ------------------------------------------------------------------------
 
 ## ADR-007: Resolve colloquial units through explicit catalogue mappings
@@ -570,6 +579,22 @@ Propagate the selected language to the LLM and TTS components while preserving c
 - Detection accuracy depends on ASR quality, audio conditions, and language support.
 - Confidence thresholds and switching policies require experimentation.
 - ASR and TTS providers may have different levels of support across languages.
+
+**Amendment (2026-12-09, owner request after live calls): the agent model may report an explicit
+request.** A retailer speaking Gujarati asked for Hindi in Gujarati words; the word lists did not
+know Hindi's name in Gujarati script, so the call stayed in Gujarati while the model answered in
+Hindi on its own. Two changes:
+
+- The word lists name Hindi and English in every supported script.
+- A `switch_language` tool lets the agent model report a request the lists still miss, in any
+  wording or script ("I only speak Hindi"). The backend checks that the language can be spoken
+  and switches at once (reason `EXPLICIT`, source `MODEL`), so the same reply, the speech
+  recogniser and the voice all move to it. It is refused on the greeting, before the retailer
+  has said anything.
+
+This adds no model call: the agent model already reads every turn. The deterministic request
+check still runs first, and implicit switching (two turns in a new language) stays
+deterministic. The model is told to call the tool only when the retailer asks.
 
 ------------------------------------------------------------------------
 

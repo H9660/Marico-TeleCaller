@@ -1,4 +1,4 @@
-"""The agent's tools: exactly the 18 in api_design §13, each a bounded backend operation.
+"""The agent's tools: exactly the 20 in api_design §13, each a bounded backend operation.
 
 Rules, enforced here and not by the prompt (ADR-001, NFR-27):
 - Argument models forbid unknown fields. The model cannot send retailer_id or distributor_id;
@@ -34,6 +34,9 @@ from app.core.ids import IdPrefix, new_id
 from app.followups import service as followups
 from app.followups.service import MarketInsightCategory
 from app.inventory import service as inventory
+from app.inventory.schemas import Availability
+from app.language import service as language
+from app.language.codes import LANGUAGE_CODES
 from app.orders import service as orders
 from app.orders.adapters import DistributorOrderAdapter
 from app.orders.schemas import LineMode
@@ -68,6 +71,14 @@ class GetRetailerContextArgs(_Strict):
 
 class FindProductsArgs(_Strict):
     text: str = Field(min_length=1, max_length=200)
+
+
+class ListProductsArgs(_Strict):
+    pass
+
+
+class SwitchLanguageArgs(_Strict):
+    language: Literal[tuple(LANGUAGE_CODES)]  # type: ignore[valid-type]
 
 
 class GetProductDetailsArgs(_Strict):
@@ -193,6 +204,7 @@ class ToolContext:
     cross_sell_cooldown: bool = False
     correlation_id: str | None = None
     submitted_this_turn: bool = False
+    language_switched: bool = False
     submitted_order: dict[str, Any] | None = None
     actions: list[str] = field(default_factory=list)  # names of successful sales actions
 
@@ -252,9 +264,76 @@ def _sku_logs(ctx: ToolContext, sku_id: str) -> SuggestionLog | None:
 # --- handlers -----------------------------------------------------------------------------
 
 
+RECENT_ORDERS = 3
+
+
 def _get_retailer_context(ctx: ToolContext, args: GetRetailerContextArgs) -> dict:
     context = retailers.get_retailer_context(ctx.session, ctx.retailer_id, ctx.clock)
-    return _json(context)
+    data = _json(context)
+    # The model speaks product names, never SKU codes: name every product it is given.
+    products = catalogue.get_products(ctx.session, {h.sku_id for h in context.purchase_history})
+    for entry in data["purchase_history"]:
+        product = products.get(entry["sku_id"])
+        if product is not None:
+            entry["product_name"] = product.product_name
+            entry["pack_size"] = product.pack_size
+    data["orders_placed_on_calls"] = [
+        {
+            "order_id": order.order_id,
+            "submitted_on": order.submitted_at.date().isoformat(),
+            "items": [
+                {
+                    "product_name": item.product_name,
+                    "pack_size": item.pack_size,
+                    "quantity": item.quantity,
+                    "selling_unit": item.selling_unit,
+                }
+                for item in order.items
+            ],
+            "order_value_inr": str(order.order_value_inr),
+        }
+        for order in orders.recent_orders(ctx.session, ctx.retailer_id, RECENT_ORDERS)
+    ]
+    return data
+
+
+def _list_products(ctx: ToolContext, args: ListProductsArgs) -> dict:
+    """The catalogue as this retailer's distributor can supply it (no stock counts: the model
+    checks a quantity with check_inventory)."""
+    stock = inventory.get_distributor_stock(ctx.session, ctx.conversation.distributor_id)
+    items = []
+    for product in catalogue.list_products(ctx.session):
+        check = stock.get(product.sku_id)
+        in_stock = check is not None and check.availability == Availability.AVAILABLE
+        items.append(
+            {
+                "sku_id": product.sku_id,
+                "brand": product.brand,
+                "product_name": product.product_name,
+                "pack_size": product.pack_size,
+                "category": product.category,
+                "mrp_inr": str(product.mrp_inr),
+                "in_stock": in_stock,
+            }
+        )
+    return {"products": items}
+
+
+def _switch_language(ctx: ToolContext, args: SwitchLanguageArgs) -> dict:
+    if ctx.signals is None:
+        raise AppError("NO_REQUEST", "The retailer has not asked for a language.")
+    turn = language.request_language(
+        ctx.session, ctx.clock, ctx.session_id, ctx.turn_no, args.language
+    )
+    if turn.unsupported:
+        raise AppError(
+            "LANGUAGE_NOT_SPOKEN",
+            f"{turn.unsupported} cannot be spoken on this call. Offer Hindi or English.",
+            details={"language": turn.unsupported},
+        )
+    ctx.language_switched = True
+    current = turn.language.current
+    return {"language": current, "instruction": f"Reply in {current} from now on."}
 
 
 def _find_products(ctx: ToolContext, args: FindProductsArgs) -> dict:
@@ -276,6 +355,10 @@ def _get_product_details(ctx: ToolContext, args: GetProductDetailsArgs) -> dict:
 
 
 def _get_recommendations(ctx: ToolContext, args: GetRecommendationsArgs) -> dict:
+    return _json(_suggest(ctx, limit=args.limit, include_cross_sell=args.include_cross_sell))
+
+
+def _suggest(ctx: ToolContext, *, limit: int, include_cross_sell: bool):
     # At most one cross-sell or upsell per call, across all requests (plan A-7).
     cross_offered = bool(
         ctx.session.scalar(
@@ -295,8 +378,8 @@ def _get_recommendations(ctx: ToolContext, args: GetRecommendationsArgs) -> dict
         ctx.session,
         ctx.clock,
         ctx.retailer_id,
-        limit=args.limit,
-        include_cross_sell=args.include_cross_sell and not cross_offered,
+        limit=limit,
+        include_cross_sell=include_cross_sell and not cross_offered,
         draft_skus=draft_skus,
         selling_paused=False,  # the pause is enforced by the tool layer before this call
         cross_sell_cooldown=ctx.cross_sell_cooldown,
@@ -316,7 +399,7 @@ def _get_recommendations(ctx: ToolContext, args: GetRecommendationsArgs) -> dict
             )
         )
     ctx.session.flush()
-    return _json(result)
+    return result
 
 
 def _record_recommendation_response(
@@ -400,7 +483,44 @@ def _validate_order(ctx: ToolContext, args: ValidateOrderArgs) -> dict:
     )
     # The version the retailer will be asked to confirm is the one just read back.
     ctx.conversation.read_back_version = result.draft_version if result.valid else None
-    return _json(result)
+    data = _json(result)
+    if result.valid and _may_suggest(ctx):
+        suggestions = _suggest(ctx, limit=AUTO_SUGGESTIONS, include_cross_sell=True).items
+        if suggestions:
+            products = catalogue.get_products(ctx.session, {s.sku_id for s in suggestions})
+            data["suggestions"] = [
+                {
+                    "sku_id": s.sku_id,
+                    "product_name": s.product_name,
+                    "pack_size": products[s.sku_id].pack_size,
+                    "kind": s.kind.value,
+                    "reason": s.reason,
+                }
+                for s in suggestions
+            ]
+    return data
+
+
+AUTO_SUGGESTIONS = 2  # one replenishment and, where there is one, one cross-sell (plan A-7)
+
+
+def _may_suggest(ctx: ToolContext) -> bool:
+    """Suggestions ride on the first read-back of the call, decided here rather than left to
+    the model (ADR-006 amendment, 2026-12-09): only once, only to a confirmed and calm
+    retailer, and never on a call with a complaint."""
+    state = ctx.tracker.state
+    if ctx.conversation.identity != "CONFIRMED" or state.level != Level.CALM:
+        return False
+    if state.selling_paused:
+        return False
+    already = ctx.session.scalar(
+        select(SuggestionLog.suggestion_id)
+        .where(SuggestionLog.session_id == ctx.session_id)
+        .limit(1)
+    )
+    if already is not None:
+        return False
+    return not followups.has_escalation(ctx.session, ctx.session_id, "PREVIOUS_ORDER_COMPLAINT")
 
 
 def _record_order_confirmation(ctx: ToolContext, args: RecordOrderConfirmationArgs) -> dict:
@@ -551,6 +671,13 @@ _tool(
     _find_products,
 )
 _tool(
+    "list_products",
+    "Every product this retailer's distributor sells: name, pack, MRP and whether it is in "
+    "stock. Use when the retailer asks what you have.",
+    ListProductsArgs,
+    _list_products,
+)
+_tool(
     "get_product_details",
     "Product name, pack size, unit and MRP.",
     GetProductDetailsArgs,
@@ -596,7 +723,8 @@ _tool(
 )
 _tool(
     "validate_order",
-    "Check the order against stock and prices, ready for read-back.",
+    "Check the order against stock and prices, ready for read-back. May return "
+    "suggestions to mention with the read-back.",
     ValidateOrderArgs,
     _validate_order,
 )
@@ -636,6 +764,13 @@ _tool(
     RecordMarketInsightArgs,
     _record_market_insight,
 )
+_tool(
+    "switch_language",
+    "The retailer asked to talk in another language, in any words or script. Switches the "
+    "call's language; reply in it from then on.",
+    SwitchLanguageArgs,
+    _switch_language,
+)
 _tool("end_call", "Close the conversation with its outcome.", EndCallArgs, _end_call)
 _tool(
     "report_sentiment",
@@ -644,7 +779,7 @@ _tool(
     _report_sentiment,
 )
 
-assert len(TOOLS) == 18, "api_design §13 defines exactly 18 tools"
+assert len(TOOLS) == 20, "api_design §13 defines exactly 20 tools"
 
 
 def tool_specs() -> list[ToolSpec]:
