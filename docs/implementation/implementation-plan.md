@@ -864,7 +864,8 @@ Also: a demo script, and a rehearsal of all 6 surprise scenarios in random order
 **Acceptance:**
 - Every surprise scenario completes live without operator intervention in a rehearsal.
 - Each document traces its claims to code, config or measurements.
-
+- Scalability Approach: 2–3 slides explaining how the solution can be scaled from a pilot to 5 lakh retailers across geographies and languages.
+Solution Presentation (PDF/PPT): Maximum 5 slides covering the solution architecture, technology stack and key integrations.
 ---
 
 ## 9. Testing strategy

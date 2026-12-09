@@ -188,7 +188,7 @@ agreed after measuring the prototype.
                                       retailer is `IRRITATED` or worse,
                                       across all scenario tests
 
-  API availability                    Initially use Gemini API for the app.
+  API availability                    Initially use Gemini API for the app (Update: Later on I used Claude Haiku 5.5 on the output via AICredits.in).
 
   Scale target                        Design and capacity plan for
                                       500,000 call attempts/day; validate

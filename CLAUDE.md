@@ -25,6 +25,7 @@ Read before working: [`docs/implementation/implementation-plan.md`](docs/impleme
   keys. The agent reaches business logic only through tools.
 - **Simple over clever:** no abstractions without a current need.
 - **Never log** secrets, contact IDs, transcript text or abusive language.
+- **Document updates** If there is a change the functional/non funcional/architecture/etc then please update the relevant docs for them as well.
 
 ## Milestone workflow
 
