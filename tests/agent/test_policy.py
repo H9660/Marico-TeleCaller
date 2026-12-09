@@ -1,0 +1,38 @@
+"""The per-turn context block (pure): what the backend tells the model it must not have to
+remember."""
+
+from app.agent.policy import context_block
+from app.orders.schemas import DraftLine, DraftView
+
+PROFILE = dict(name="Shop", city="Pune", language="Marathi", outlet="Kirana", segment="Low")
+
+
+def _draft(*lines: tuple[str, int]) -> DraftView:
+    return DraftView(
+        draft_id="D",
+        retailer_id="R001",
+        distributor_id="D001",
+        status="DRAFT",
+        version=2,
+        lines=[
+            DraftLine(sku_id=s, quantity=q, selling_unit="piece", unit_resolution="EXPLICIT")
+            for s, q in lines
+        ],
+    )
+
+
+def test_order_lines_carry_product_names_when_known():
+    text = context_block(
+        **PROFILE,
+        draft=_draft(("P001", 10), ("P999", 2)),
+        product_names={"P001": "Parachute Coconut Oil 500 ml"},
+    )
+    assert "P001 Parachute Coconut Oil 500 ml x 10 piece" in text
+    assert "P999 x 2 piece" in text  # an unknown SKU keeps its ID alone
+
+
+def test_an_empty_order_and_the_suggestion_flag():
+    assert "Current order: empty." in context_block(**PROFILE, draft=None)
+    assert "No product suggestion" in context_block(**PROFILE, draft=None)
+    made = context_block(**PROFILE, draft=None, suggestion_made=True)
+    assert "do not call get_recommendations again" in made

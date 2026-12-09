@@ -64,7 +64,8 @@ def test_an_explicit_switch_reaches_the_model_and_keeps_the_order(db_session, cl
     system = _system_text(llm)
     assert "Speak English in this reply." in system
     assert "moved from Hindi to English" in system
-    assert "P001 x 12 piece" in system  # the order so far is still in front of the model
+    # the order so far is still in front of the model, by ID and name
+    assert "P001 Parachute Coconut Oil 500 ml x 12 piece" in system
     assert [(line.sku_id, line.quantity) for line in switched.draft.lines] == [("P001", 12)]
     later = FakeLLM([reply("Okay.")])
     after = _turn(db_session, clock, adapter, call, later, "ok")

@@ -23,7 +23,13 @@ from sqlalchemy.orm import Session
 
 from app.agent import guardrails
 from app.agent.llm import LLM, LLMError, LLMStep, LLMTimeout, Message, ToolCalls
-from app.agent.models import Conversation, ConversationTurn, SentimentEvent, SuggestionLog
+from app.agent.models import (
+    Conversation,
+    ConversationTurn,
+    SentimentEvent,
+    SuggestionLog,
+    ToolCallLog,
+)
 from app.agent.policy import (
     POLICY_PROMPT,
     context_block,
@@ -42,6 +48,7 @@ from app.agent.sentiment import (
 )
 from app.agent.tools import ToolContext, ToolResult, execute, pause_suggestions, tool_specs
 from app.campaigns import service as campaigns
+from app.catalogue import service as catalogue
 from app.core.clock import Clock
 from app.core.errors import AppError
 from app.core.ids import IdPrefix, new_id
@@ -225,6 +232,56 @@ def _history(session: Session, session_id: str) -> list[Message]:
     return messages
 
 
+# Tools that change state. The model sees only the text of earlier turns, so it is told which
+# of these already ran, or it may repeat them (an item added twice, a complaint escalated twice).
+_ACTIONS = frozenset(
+    {
+        "update_order_draft",
+        "remove_order_item",
+        "record_order_confirmation",
+        "submit_order",
+        "schedule_callback",
+        "escalate_to_human",
+        "set_do_not_call",
+        "record_market_insight",
+        "record_recommendation_response",
+    }
+)
+_ACTION_FIELDS = (
+    "sku_id",
+    "quantity",
+    "selling_unit",
+    "mode",
+    "reason",
+    "reason_code",
+    "category",
+    "after",
+)
+MAX_EARLIER_ACTIONS = 12
+
+
+def _earlier_actions(session: Session, conv: Conversation) -> list[str]:
+    rows = session.scalars(
+        select(ToolCallLog)
+        .where(
+            ToolCallLog.session_id == conv.session_id,
+            ToolCallLog.turn_no < conv.turn_count,
+            ToolCallLog.tool_name.in_(_ACTIONS),
+        )
+        .order_by(ToolCallLog.turn_no, ToolCallLog.created_at)
+    ).all()
+    done = []
+    for row in rows[-MAX_EARLIER_ACTIONS:]:
+        try:
+            args = json.loads(row.arguments or "{}")
+        except ValueError:
+            args = {}
+        # Only short structured fields: free text (summaries, notes) stays out.
+        brief = ", ".join(f"{k}={args[k]}" for k in _ACTION_FIELDS if args.get(k) is not None)
+        done.append(f"turn {row.turn_no} {row.tool_name}({brief}) -> {row.result_code}")
+    return done
+
+
 def _base_messages(
     session: Session,
     clock: Clock,
@@ -236,6 +293,14 @@ def _base_messages(
 ) -> list[Message]:
     context = retailers.get_retailer_context(session, conv.retailer_id, clock)
     draft = orders.get_draft(session, conv.draft_id) if conv.draft_id else None
+    products = (
+        catalogue.get_products(session, {line.sku_id for line in draft.lines}) if draft else {}
+    )
+    suggestion_made = session.scalar(
+        select(SuggestionLog.suggestion_id)
+        .where(SuggestionLog.session_id == conv.session_id)
+        .limit(1)
+    )
     profile = context.retailer
     messages = [
         Message("system", POLICY_PROMPT),
@@ -255,6 +320,11 @@ def _base_messages(
                 outlet=profile.outlet_type,
                 segment=profile.segment,
                 draft=draft,
+                product_names={
+                    sku: f"{p.product_name} {p.pack_size}" for sku, p in products.items()
+                },
+                suggestion_made=suggestion_made is not None,
+                earlier_actions=_earlier_actions(session, conv),
             ),
         ),
     ]

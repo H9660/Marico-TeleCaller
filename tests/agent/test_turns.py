@@ -627,3 +627,57 @@ def test_only_one_cross_sell_is_offered_across_the_whole_call(db_session, clock,
     kinds_second = [i["kind"] for i in second.tool_calls[0].data["items"]]
     assert kinds_first.count("CROSS_SELL") + kinds_first.count("UPSELL") <= 1
     assert "CROSS_SELL" not in kinds_second and "UPSELL" not in kinds_second
+
+
+def _context_seen(llm: FakeLLM) -> str:
+    """The backend's context block, as the model saw it on its first step of the turn."""
+    messages = llm.calls[0][0]
+    return next(m.content for m in messages if m.role == "system" and "Current order" in m.content)
+
+
+def test_the_model_is_told_the_order_with_product_names_and_whether_it_suggested(
+    db_session, clock, adapter, call
+):
+    """The model sees only the text of earlier turns, not its tool calls, so the backend
+    tells it what is already in the order and whether a suggestion was made."""
+    _open(db_session, clock, adapter, call)
+    _confirm_identity(db_session, clock, adapter, call)
+    before = FakeLLM([tool("update_order_draft", **ORDER_LINE), reply("Ji, likh liya.")])
+    _turn(db_session, clock, adapter, call, before, "Parachute 500 ml ke 10 piece")
+    assert "Current order: empty." in _context_seen(before)
+    assert "No product suggestion has been made" in _context_seen(before)
+
+    suggest = FakeLLM([tool("get_recommendations", limit=3), reply("Saffola bhi bhej doon?")])
+    _turn(db_session, clock, adapter, call, suggest, "Bas itna hi")
+    seen = _context_seen(suggest)
+    assert "P001 Parachute Coconut Oil 500 ml x 10 piece" in seen
+    assert "No product suggestion has been made" in seen
+
+    after = FakeLLM([reply("Theek hai.")])
+    _turn(db_session, clock, adapter, call, after, "Nahi")
+    assert "already been made on this call" in _context_seen(after)
+
+
+def test_the_model_is_told_which_actions_earlier_turns_already_took(
+    db_session, clock, adapter, call
+):
+    """Without this a model re-reads 'add 3 more' in the history and adds it again (SP04)."""
+    _open(db_session, clock, adapter, call)
+    _confirm_identity(db_session, clock, adapter, call)
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([tool("update_order_draft", **ORDER_LINE), reply("Ji.")]),
+        "Parachute 500 ml ke 10 piece",
+    )
+    llm = FakeLLM([reply("Theek hai.")])
+    _turn(db_session, clock, adapter, call, llm, "Aur kuch nahi")
+    seen = _context_seen(llm)
+    assert "Already done in earlier turns (do not repeat):" in seen
+    assert (
+        "update_order_draft(sku_id=P001, quantity=10, selling_unit=piece, mode=SET) -> OK" in seen
+    )
+    # Reads are not actions, and the current turn's own calls are not "earlier".
+    assert "find_products" not in seen and "validate_order" not in seen

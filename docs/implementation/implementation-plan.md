@@ -151,6 +151,7 @@ No blanks, no orphan foreign keys, and no duplicate keys were found.
 | — | Angry/abusive retailer handling | **Per-turn sentiment tracking (`CALM`/`IRRITATED`/`ANGRY`/`ABUSIVE`) with backend-enforced de-escalation**: selling pauses at `IRRITATED`, apology and options at `ANGRY`, escalation for persistent anger or abuse, a cross-sell cooldown, and no change to order state. New project scenarios `EX01`–`EX03` stored with the workbook scenarios in `call_scenarios`; the supplied workbook is not edited. | ADR-018 (new), ADR-002 amendment, FR-08/15/16/17/18/19 (FR-19 new), NFR-48–50, architecture §4.4/§4.6/§5.6, api_design (`report_sentiment`, sentiment-events, `SELLING_PAUSED`, escalation reasons) |
 | D-4 | As-of date for recency calculations | **Use the current date.** `days_since_last_order` = today (IST) − `Order_Date`; the stored `Days_Since_Last_Order` column (relative to 2026-11-20) is not used at runtime. The clock stays injectable, so tests pin a fixed date. Consequences are in A-9, A-10 and D-15. | Plan only |
 | D-7 | Browser audio transport | **WebRTC via LiveKit or Pipecat for the browser; Exotel bidirectional WebSocket for phone; one shared Voice Gateway and Agent Orchestrator** (§5.1). The LiveKit vs Pipecat choice is open (D-16). | **ADR-017** (accepted); plan §5.1 |
+| — | Demo channel (2026-12-09) | **The demo is browser-based voice.** Exotel phone calls (M13) are integrated later and are not on the demo path. Next demo work: rebase M11 on `main`, a page to start a call, then the first live Hindi/English voice calls. | Plan only (consistent with the §9 risk row) |
 
 ### 7.1 Open conflicts (document vs document, or document vs data)
 
@@ -514,6 +515,19 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
   - It shares the failures of the first run: CS06, CS10, CS14, CS19, EX01–EX03 and SP04.
   - New failures: CS13, SP01, SP02, SP03 and SP06. CS08 passed this time.
   - With one run each, the difference between 19 and 15 is within noise. A 5-run baseline after the prompt follow-up is the real measure.
+
+  **Baseline, 5 runs (2026-12-09), after the agent-instruction fixes** (Claude Code test brain, `claude-haiku-5-5`, effort low): **106/140 runs passed (76%)**, with 0 invariants broken in 140 runs and 1 fallback, in 2 h 9 min.
+  - **The fixes:**
+    - The policy prompt is grouped into: taking an order, act at once, and an outcome guide.
+    - The context block now tells the model the order with product names, whether a suggestion was made, and the state-changing actions of earlier turns. The model sees only the text of earlier turns, so before this it re-added items and re-escalated complaints.
+  - **5/5:** CS01, CS05, CS08, CS09, CS10, CS12, CS13, CS15, CS16, CS17, EX01, SP01, SP03, SP04.
+  - **3–4/5:** CS02, CS04, CS06, CS07, CS11, CS18, CS19, EX03, SP05.
+  - **Below 3/5:**
+    - CS03 (2/5): check_inventory was never called successfully.
+    - CS14 and EX02 (0/5): the agent suggests, but no CROSS_SELL item is logged. It likely asks for one recommendation, which returns the top replenishment item only.
+    - SP02 (0/5): the call is not ended after the out-of-stock decline.
+    - SP06 (0/5): the agreed callback is not booked.
+  - **Follow-up:** these four patterns. The pass-rate target is still to be agreed (e.g. ≥ 90% over 5 runs).
 - **Changes to the backend found by the suite:**
   - **A-5 enforced in code** (CS15). `conversations.identity` is `PENDING`, `CONFIRMED` or `DENIED`, set from deterministic phrases in the retailer's turn (lexicon `identity_confirmation`, `identity_denial`):
     - `get_retailer_context` and `get_recommendations` need `CONFIRMED` (`IDENTITY_NOT_CONFIRMED`);
