@@ -358,3 +358,46 @@ def session_of_retailer_call(session: Session, session_id: str) -> tuple[str, st
     """(retailer_id, campaign_id) for a live session. Used by follow-ups."""
     row = _load_session(session, session_id)
     return row.retailer_id, row.campaign_id
+
+
+def start_browser_call(session: Session, clock: Clock, retailer_id: str) -> SessionView:
+    """An operator starts a browser (WebRTC) call to one retailer: the demo channel (plan
+    7.0, 2026-12-09). The browser is the dialer, so the call is live at once.
+
+    Do-not-call is never overridable (FR-01). A browser call is an operator's test call: it
+    does not count toward the outreach cap (ADR-003) and is not limited by the calling
+    window or "already called today", which govern campaign dialing.
+    """
+    context = get_retailer_context(session, retailer_id, clock)  # RETAILER_NOT_FOUND
+    if context.preferences.do_not_call:
+        raise AppError("DO_NOT_CALL", "This retailer asked not to be called.", http_status=409)
+    now = clock.now()
+    job_id = enqueue_job(
+        session, clock, retailer_id=retailer_id, job_type=JobType.INITIAL, not_before=now
+    )
+    job = session.get(CallJob, job_id)
+    attempt = CallAttempt(
+        attempt_id=new_id(IdPrefix.CALL_ATTEMPT),
+        retailer_id=retailer_id,
+        attempt_no=attempts_total(session, retailer_id) + 1,
+        job_id=job_id,
+        counts_toward_cap=False,
+        outcome="ANSWERED",
+        started_at=now,
+    )
+    session.add(attempt)
+    session.flush()
+    call = CallSession(
+        session_id=new_id(IdPrefix.CALL_SESSION),
+        attempt_id=attempt.attempt_id,
+        retailer_id=retailer_id,
+        status="ACTIVE",
+        created_at=now,
+    )
+    session.add(call)
+    job.status = JobStatus.DONE.value
+    job.attempt_id = attempt.attempt_id
+    job.note = "BROWSER_CALL"
+    job.updated_at = now
+    session.flush()
+    return _session_view(call)

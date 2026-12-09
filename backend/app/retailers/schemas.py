@@ -57,3 +57,16 @@ class RetailerContext(BaseModel):
     preferences: RetailerPreferences
     purchase_history: list[PurchaseSummary]
     as_of: date
+
+
+class RetailerListItem(BaseModel):
+    """One row of the retailer picker (browser demo calls, M11)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    retailer_id: str
+    display_name: str
+    city: str
+    preferred_language: str
+    segment: str
+    do_not_call: bool

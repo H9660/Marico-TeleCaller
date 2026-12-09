@@ -13,6 +13,7 @@ from app.retailers.models import PurchaseHistory, Retailer, RetailerPreference
 from app.retailers.schemas import (
     PurchaseSummary,
     RetailerContext,
+    RetailerListItem,
     RetailerPreferences,
     RetailerProfile,
 )
@@ -111,6 +112,26 @@ def get_retailer_context(session: Session, retailer_id: str, clock: Clock) -> Re
         ],
         as_of=today,
     )
+
+
+def list_retailers(session: Session) -> list[RetailerListItem]:
+    """Every retailer with its do-not-call flag, in workbook ID order, in one query."""
+    rows = session.execute(
+        select(Retailer, RetailerPreference.do_not_call)
+        .join(RetailerPreference, RetailerPreference.retailer_id == Retailer.retailer_id)
+        .order_by(Retailer.retailer_id)
+    ).all()
+    return [
+        RetailerListItem(
+            retailer_id=r.retailer_id,
+            display_name=r.retailer_name,
+            city=r.city,
+            preferred_language=r.preferred_language,
+            segment=r.retailer_segment,
+            do_not_call=dnc,
+        )
+        for r, dnc in rows
+    ]
 
 
 def set_do_not_call(session: Session, retailer_id: str) -> None:

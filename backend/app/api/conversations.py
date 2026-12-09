@@ -12,13 +12,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
-from app.agent.models import Conversation, ToolCallLog
+from app.agent.models import Conversation, ConversationTurn, ToolCallLog
 from app.agent.orchestrator import TurnResult, open_conversation, run_turn
+from app.campaigns import service as campaigns
+from app.catalogue import service as catalogue
 from app.language import service as language
 from app.orders import service as orders
 from app.orders.schemas import DraftView, OrderRecord
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
+STATE_TURNS = 40  # the live transcript panel shows the most recent turns
 
 
 class TurnRequest(BaseModel):
@@ -121,8 +124,39 @@ def state(session_id: str, request: Request) -> dict[str, Any]:
             .order_by(ToolCallLog.created_at.desc())
             .limit(20)
         ).all()
+        turns = session.scalars(
+            select(ConversationTurn)
+            .where(ConversationTurn.session_id == session_id)
+            .order_by(ConversationTurn.turn_no.desc(), ConversationTurn.created_at.desc())
+            .limit(STATE_TURNS)
+        ).all()
+        names = (
+            catalogue.get_products(session, {line.sku_id for line in draft.lines}) if draft else {}
+        )
+        call = campaigns.get_session(session, session_id)
         return {
             "session_id": session_id,
+            "retailer_id": call.retailer_id,
+            "outcome": call.outcome,
+            "order_id": call.order_id,
+            # Empty when transcripts are not stored (STORE_TRANSCRIPT, D-10).
+            "turns": [
+                {"speaker": t.speaker, "text": t.text, "interrupted": t.interrupted}
+                for t in reversed(turns)
+            ],
+            "items": [
+                {
+                    "sku_id": line.sku_id,
+                    "product": (
+                        f"{names[line.sku_id].product_name} {names[line.sku_id].pack_size}"
+                        if line.sku_id in names
+                        else line.sku_id
+                    ),
+                    "quantity": line.quantity,
+                    "selling_unit": line.selling_unit,
+                }
+                for line in (draft.lines if draft else [])
+            ],
             "state": conv.state,
             "sentiment_level": ["CALM", "IRRITATED", "ANGRY", "ABUSIVE"][conv.sentiment_level],
             "selling_paused": conv.selling_paused,

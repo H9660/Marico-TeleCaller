@@ -127,6 +127,25 @@ Response:
 }
 ```
 
+### Browser calls (M11, the demo channel)
+
+The browser is the dialer for the demo (plan 7.0, 2026-12-09). An operator picks a retailer;
+the backend creates the attempt and a live session, and the browser connects audio to it
+(`/api/v1/voice/{session_id}/offer`) or types turns (`/api/v1/conversations/{session_id}/...`).
+
+- `GET /api/v1/calls/retailers`: every retailer with `retailer_id`, `display_name`, `city`,
+  `preferred_language`, `segment` and `do_not_call`. The picker shows do-not-call retailers
+  as unavailable.
+- `POST /api/v1/calls/browser` with `{"retailer_id": "R002"}` returns `201`
+  `{"session_id": "SESSION_...", "retailer_id": "R002", "status": "ACTIVE"}`.
+  - `409 DO_NOT_CALL`: the retailer asked not to be called. This is never overridable.
+  - `404 RETAILER_NOT_FOUND`: no such retailer.
+  - `422`: a malformed ID or an extra field.
+  - A browser call is an operator's test call. It does not count toward the outreach cap
+    (ADR-003), and the calling window and "already called today" do not apply; those govern
+    campaign dialing.
+- The page is `GET /call`.
+
 ## 5. Telephony provider webhooks  (We use Exotel)
 
 ### POST `/webhooks/telephony/events`
@@ -765,6 +784,9 @@ submit). `end_call` fills in the order ID itself; the model need not pass it.
   `language`: the workbook name of the language the reply is in and the next turn expects (M10).
 - `GET /api/v1/conversations/{session_id}/state`: live order, sentiment, recent tool calls and the
   language state (`preferred`, `current`, `previous`, `detected`, `confidence`, `awaiting_choice`).
+  Since M11 it also returns `retailer_id`, `outcome`, `order_id`, the last 40 `turns`
+  (`speaker`, `text`, `interrupted`; empty when transcripts are not stored) and `items` (order
+  lines with product names) for the demo page.
 
 The language is decided by the backend's LanguageManager (ADR-015), never chosen by the model:
 an explicit request switches at once, an implicit change after two consecutive confident turns,
