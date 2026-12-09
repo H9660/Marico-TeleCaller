@@ -789,6 +789,12 @@ submit). `end_call` fills in the order ID itself; the model need not pass it.
   lines with product names) for the demo page. Each item has `line_value_inr`, with
   `order_value_inr` for the total, at the distributor billing price. Once the order is
   submitted, `items` show the order as placed and `order_submitted` is true.
+  For the demo page's design (2026-12-10): `identity` (`PENDING`, `CONFIRMED`, `DENIED`); each
+  turn's `turn_no`, `language` (the call's language at that turn) and `fallback` (the reply was
+  the controlled fallback); `notes` (`turn_no`, `kind`: `LANGUAGE`, `SELLING_PAUSED`,
+  `ESCALATED`, and `text`); each item's `product_name`, `pack_size` and `stock` (`AVAILABLE`,
+  `LOW`, `SHORT`: less than ordered, `OUT`); and `suggested`, the open suggestions not in the
+  order. `GET /api/v1/calls/retailers` adds `outlet_type`.
 
 The language is decided by the backend's LanguageManager (ADR-015), never chosen by the model:
 an explicit request switches at once, an implicit change after two consecutive confident turns,

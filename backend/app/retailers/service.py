@@ -128,6 +128,7 @@ def list_retailers(session: Session) -> list[RetailerListItem]:
             city=r.city,
             preferred_language=r.preferred_language,
             segment=r.retailer_segment,
+            outlet_type=r.outlet_type,
             do_not_call=dnc,
         )
         for r, dnc in rows

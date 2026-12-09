@@ -9,6 +9,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 
 from app.agent.language_classifier import LLMLanguageClassifier
@@ -76,6 +77,8 @@ def create_app(
         """The demo: pick a retailer, start a voice or text call, watch the backend state."""
         return FileResponse(STATIC_DIR / "call.html")
 
+    # The demo page's icons (exported from its Figma design).
+    app.mount("/static/call", StaticFiles(directory=STATIC_DIR / "call"), name="call-assets")
     return app
 
 

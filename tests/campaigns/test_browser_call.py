@@ -101,6 +101,7 @@ def test_start_a_call_over_http_and_watch_its_state(test_settings, db_engine, co
     with TestClient(_app(test_settings, db_engine, llm)) as client:
         listed = client.get("/api/v1/calls/retailers")
         assert listed.status_code == 200 and len(listed.json()) > 0
+        assert {"outlet_type", "segment", "do_not_call"} <= set(listed.json()[0])
 
         started = client.post("/api/v1/calls/browser", json={"retailer_id": "R002"})
         assert started.status_code == 201
@@ -123,10 +124,21 @@ def test_start_a_call_over_http_and_watch_its_state(test_settings, db_engine, co
             {
                 "sku_id": "P001",
                 "product": "Parachute Coconut Oil 500 ml",
+                "product_name": "Parachute Coconut Oil",
+                "pack_size": "500 ml",
                 "quantity": 10,
                 "selling_unit": "piece",
                 "line_value_inr": "1760.00",  # 10 x the billing price, as the order record
+                "stock": "AVAILABLE",
             }
+        ]
+        assert state["identity"] == "CONFIRMED" and state["suggested"] == []
+        assert [
+            (t["turn_no"], t["speaker"], t["language"], t["fallback"]) for t in state["turns"]
+        ] == [
+            (1, "AGENT", "Hindi", False),
+            (2, "RETAILER", "Hindi", False),
+            (2, "AGENT", "Hindi", False),
         ]
         assert state["order_value_inr"] == "1760.00" and state["order_submitted"] is False
         assert client.get("/call").status_code == 200
@@ -178,3 +190,85 @@ def test_the_order_panel_keeps_the_submitted_order_and_its_total(
         assert [(i["product"], i["quantity"], i["line_value_inr"]) for i in state["items"]] == [
             ("Parachute Coconut Oil 500 ml", 10, "1760.00")
         ]
+
+
+def test_the_state_shows_notes_languages_suggestions_and_stock(test_settings, db_engine, committed):
+    """The demo page's transcript notes and order rows (Figma design, 2026-12-10): a language
+    switch, selling paused and an escalation become notes at their turn; open suggestions are
+    listed; a line the distributor cannot cover is marked."""
+
+    def call(name, **arguments):
+        return ToolCalls((ToolCall(id=f"c_{name}", name=name, arguments=arguments),))
+
+    llm = FakeLLM(
+        [
+            Reply("Namaste."),
+            call("update_order_draft", sku_id="P001", quantity=10, selling_unit="piece"),
+            call("validate_order"),
+            Reply("Read back. Confirm?"),
+            Reply("Sure, in English."),
+            call("escalate_to_human", reason_code="HUMAN_REQUESTED", summary="Asked for a person."),
+            Reply("Connecting you."),
+        ]
+    )
+    with TestClient(_app(test_settings, db_engine, llm)) as client:
+        session_id = client.post("/api/v1/calls/browser", json={"retailer_id": "R003"}).json()[
+            "session_id"
+        ]
+        turns = f"/api/v1/conversations/{session_id}/turns"
+        client.post(f"/api/v1/conversations/{session_id}/open")
+        client.post(turns, json={"utterance": "Haan ji, Parachute 500 ml ke 10 piece"})
+        client.post(turns, json={"utterance": "English mein baat karo"})
+        client.post(turns, json={"utterance": "Baar baar mat pucho, kisi insaan se baat karao"})
+        state = client.get(f"/api/v1/conversations/{session_id}/state").json()
+
+    languages = {(t["turn_no"], t["speaker"]): t["language"] for t in state["turns"]}
+    assert languages[(2, "AGENT")] == "Hindi" and languages[(3, "AGENT")] == "English"
+    assert [(n["turn_no"], n["kind"]) for n in state["notes"]] == [
+        (3, "LANGUAGE"),
+        (4, "SELLING_PAUSED"),
+        (4, "ESCALATED"),
+    ]
+    assert state["notes"][0]["text"] == "Language switched: Hindi → English"
+    assert state["notes"][1]["text"] == "Selling paused: retailer irritated"
+    # The suggestions made at the read-back were paused (declined) when the retailer got upset.
+    assert state["suggested"] == []
+
+
+def test_the_order_panel_lists_open_suggestions_and_marks_short_stock(
+    test_settings, db_engine, committed
+):
+    """Mock data: the distributor holds only 5 of the 10 ordered; the committed fixture reloads
+    the workbook afterwards."""
+    from app.inventory.models import DistributorInventory
+
+    def call(name, **arguments):
+        return ToolCalls((ToolCall(id=f"c_{name}", name=name, arguments=arguments),))
+
+    llm = FakeLLM(
+        [
+            Reply("Namaste."),
+            call("update_order_draft", sku_id="P001", quantity=10, selling_unit="piece"),
+            call("validate_order"),
+            Reply("Read back with a suggestion. Confirm?"),
+        ]
+    )
+    with TestClient(_app(test_settings, db_engine, llm)) as client:
+        session_id = client.post("/api/v1/calls/browser", json={"retailer_id": "R003"}).json()[
+            "session_id"
+        ]
+        client.post(f"/api/v1/conversations/{session_id}/open")
+        client.post(
+            f"/api/v1/conversations/{session_id}/turns",
+            json={"utterance": "Haan ji, Parachute 500 ml ke 10 piece"},
+        )
+        state = client.get(f"/api/v1/conversations/{session_id}/state").json()
+        assert state["suggested"], "R003's first read-back carries suggestions"
+        assert all(s["product_name"] and s["pack_size"] for s in state["suggested"])
+        assert "P001" not in {s["sku_id"] for s in state["suggested"]}
+
+        with committed() as session, session.begin():
+            distributor = state["draft"]["distributor_id"]
+            session.get(DistributorInventory, (distributor, "P001")).available_stock_units = 5
+        short = client.get(f"/api/v1/conversations/{session_id}/state").json()
+        assert short["items"][0]["stock"] == "SHORT"

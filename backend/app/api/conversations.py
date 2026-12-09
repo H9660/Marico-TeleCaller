@@ -14,11 +14,22 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.agent.models import Conversation, ConversationTurn, ToolCallLog, turns_newest_first
-from app.agent.orchestrator import TurnResult, open_conversation, run_turn
+from app.agent.models import (
+    Conversation,
+    ConversationTurn,
+    SentimentEvent,
+    SuggestionLog,
+    ToolCallLog,
+    turns_newest_first,
+)
+from app.agent.orchestrator import FALLBACK_REPLIES, TurnResult, open_conversation, run_turn
 from app.campaigns import service as campaigns
 from app.catalogue import service as catalogue
+from app.core.errors import AppError
+from app.inventory import service as inventory
+from app.inventory.schemas import Availability, StockCheck
 from app.language import service as language
+from app.language.schemas import LanguageEventView
 from app.orders import service as orders
 from app.orders.schemas import DraftView, OrderRecord
 
@@ -116,8 +127,6 @@ def state(session_id: str, request: Request) -> dict[str, Any]:
     with request.app.state.session_factory() as session:
         conv = session.get(Conversation, session_id)
         if conv is None:
-            from app.core.errors import AppError
-
             raise AppError("CONVERSATION_NOT_OPEN", "Open the conversation first.", http_status=404)
         draft = orders.get_draft(session, conv.draft_id) if conv.draft_id else None
         calls = session.scalars(
@@ -133,23 +142,33 @@ def state(session_id: str, request: Request) -> dict[str, Any]:
             .limit(STATE_TURNS)
         ).all()
         call = campaigns.get_session(session, session_id)
-        order = _order_panel(session, draft, session_id)
+        spoken = language.get_language(session, session_id)
+        switches = language.list_events(session, session_id)
         return {
             "session_id": session_id,
             "retailer_id": call.retailer_id,
             "outcome": call.outcome,
             "order_id": call.order_id,
+            "identity": conv.identity,  # PENDING | CONFIRMED | DENIED
             # Empty when transcripts are not stored (STORE_TRANSCRIPT, D-10).
             "turns": [
-                {"speaker": t.speaker, "text": t.text, "interrupted": t.interrupted}
+                {
+                    "turn_no": t.turn_no,
+                    "speaker": t.speaker,
+                    "text": t.text,
+                    "interrupted": t.interrupted,
+                    "language": _language_at(t.turn_no, spoken.current, switches),
+                    "fallback": t.speaker == "AGENT" and t.text in _FALLBACK_TEXTS,
+                }
                 for t in reversed(turns)
             ],
-            **order,
+            "notes": _notes(session, session_id, switches),
+            **_order_panel(session, draft, session_id, conv.distributor_id),
             "state": conv.state,
             "sentiment_level": ["CALM", "IRRITATED", "ANGRY", "ABUSIVE"][conv.sentiment_level],
             "selling_paused": conv.selling_paused,
             "ended": conv.ended,
-            "language": language.get_language(session, session_id).model_dump(),
+            "language": spoken.model_dump(),
             "draft": draft.model_dump(mode="json") if draft else None,
             "tool_calls": [
                 {"name": c.tool_name, "code": c.result_code, "latency_ms": c.latency_ms}
@@ -158,48 +177,144 @@ def state(session_id: str, request: Request) -> dict[str, Any]:
         }
 
 
-def _order_panel(session: Session, draft: DraftView | None, session_id: str) -> dict:
-    """The order panel: the draft being built, or once it is submitted, the order as placed.
-    Values use the distributor billing price, as the order record does (plan D-9)."""
+_FALLBACK_TEXTS = frozenset(FALLBACK_REPLIES.values())
+
+
+def _language_at(turn_no: int, current: str, switches: list[LanguageEventView]) -> str:
+    """The language of the call at a turn: the latest switch at or before it."""
+    spoken = switches[0].from_language if switches else current
+    for event in switches:
+        if event.turn_no <= turn_no:
+            spoken = event.to_language
+    return spoken
+
+
+def _notes(session: Session, session_id: str, switches: list[LanguageEventView]) -> list[dict]:
+    """Events shown between the turns: language switches, selling paused, escalation."""
+    notes = [
+        {
+            "turn_no": e.turn_no,
+            "kind": "LANGUAGE",
+            "text": f"Language switched: {e.from_language} → {e.to_language}",
+        }
+        for e in switches
+        if e.from_language != e.to_language
+    ]
+    levels = session.execute(
+        select(SentimentEvent.turn_no, SentimentEvent.level)
+        .where(SentimentEvent.session_id == session_id)
+        .order_by(SentimentEvent.turn_no, SentimentEvent.created_at)
+    ).all()
+    upset = next(((n, lvl) for n, lvl in levels if lvl in ("IRRITATED", "ANGRY", "ABUSIVE")), None)
+    if upset is not None:
+        notes.append(
+            {
+                "turn_no": upset[0],
+                "kind": "SELLING_PAUSED",
+                "text": f"Selling paused: retailer {upset[1].lower()}",
+            }
+        )
+    escalated = {n for n, lvl in levels if lvl == "ABUSIVE"}
+    escalated |= set(
+        session.scalars(
+            select(ToolCallLog.turn_no).where(
+                ToolCallLog.session_id == session_id,
+                ToolCallLog.tool_name == "escalate_to_human",
+                ToolCallLog.result_code == "OK",
+            )
+        )
+    )
+    if escalated:
+        notes.append(
+            {"turn_no": min(escalated), "kind": "ESCALATED", "text": "Escalated to a human"}
+        )
+    return sorted(notes, key=lambda n: n["turn_no"])
+
+
+def _stock_label(check: StockCheck | None, quantity: int | None) -> str:
+    """AVAILABLE, LOW, SHORT (less than ordered) or OUT, from the distributor's stock."""
+    if check is None or check.availability in (Availability.OUT_OF_STOCK, Availability.NOT_STOCKED):
+        return "OUT"
+    if quantity is not None and check.available_units < quantity:
+        return "SHORT"
+    if (check.stock_status or "").lower().startswith("low"):
+        return "LOW"
+    return "AVAILABLE"
+
+
+def _order_panel(
+    session: Session, draft: DraftView | None, session_id: str, distributor_id: str
+) -> dict:
+    """The order panel: the draft being built, or once it is submitted, the order as placed,
+    with the suggestions still open. Values use the distributor billing price, as the order
+    record does (plan D-9)."""
+    suggested_skus = list(
+        session.scalars(
+            select(SuggestionLog.sku_id).where(
+                SuggestionLog.session_id == session_id, SuggestionLog.status == "OFFERED"
+            )
+        )
+    )
     placed = orders.order_ids_for_call(session, session_id) if draft is None else []
     if placed:
         record = orders.get_order(session, placed[-1])
-        return {
-            "items": [
-                {
-                    "sku_id": item.sku_id,
-                    "product": f"{item.product_name} {item.pack_size}",
-                    "quantity": item.quantity,
-                    "selling_unit": item.selling_unit,
-                    "line_value_inr": str(item.line_value_inr),
-                }
-                for item in record.items
-            ],
-            "order_value_inr": str(record.order_value_inr),
-            "order_submitted": True,
-        }
-    lines = draft.lines if draft else []
-    products = catalogue.get_products(session, {line.sku_id for line in lines})
-    items, total = [], Decimal(0)
-    for line in lines:
-        product = products.get(line.sku_id)
-        value = Decimal(line.quantity) * product.distributor_billing_price_inr if product else None
-        total += value or 0
-        items.append(
-            {
-                "sku_id": line.sku_id,
-                "product": f"{product.product_name} {product.pack_size}"
-                if product
-                else line.sku_id,
-                "quantity": line.quantity,
-                "selling_unit": line.selling_unit,
-                "line_value_inr": str(value) if value is not None else None,
-            }
-        )
+        rows = [
+            (i.sku_id, i.product_name, i.pack_size, i.quantity, i.selling_unit, i.line_value_inr)
+            for i in record.items
+        ]
+        total: Decimal | None = record.order_value_inr
+    else:
+        lines = draft.lines if draft else []
+        products = catalogue.get_products(session, {line.sku_id for line in lines})
+        rows, total = [], Decimal(0)
+        for line in lines:
+            product = products.get(line.sku_id)
+            value = (
+                Decimal(line.quantity) * product.distributor_billing_price_inr if product else None
+            )
+            total += value or 0
+            rows.append(
+                (
+                    line.sku_id,
+                    product.product_name if product else line.sku_id,
+                    product.pack_size if product else "",
+                    line.quantity,
+                    line.selling_unit,
+                    value,
+                )
+            )
+        total = total if rows else None
+    in_order = {row[0] for row in rows}
+    suggested_skus = [sku for sku in dict.fromkeys(suggested_skus) if sku not in in_order]
+    stock = inventory.get_distributor_stock(session, distributor_id, in_order | set(suggested_skus))
+    suggested = catalogue.get_products(session, set(suggested_skus))
     return {
-        "items": items,
-        "order_value_inr": str(total) if items else None,
-        "order_submitted": False,
+        "items": [
+            {
+                "sku_id": sku,
+                "product": f"{name} {pack}".strip(),
+                "product_name": name,
+                "pack_size": pack,
+                "quantity": quantity,
+                "selling_unit": unit,
+                "line_value_inr": str(value) if value is not None else None,
+                # Stock already allocated to a placed order is not compared again.
+                "stock": _stock_label(stock.get(sku), None if placed else quantity),
+            }
+            for sku, name, pack, quantity, unit, value in rows
+        ],
+        "suggested": [
+            {
+                "sku_id": sku,
+                "product_name": suggested[sku].product_name,
+                "pack_size": suggested[sku].pack_size,
+                "stock": _stock_label(stock.get(sku), None),
+            }
+            for sku in suggested_skus
+            if sku in suggested
+        ],
+        "order_value_inr": str(total) if total is not None else None,
+        "order_submitted": bool(placed),
     }
 
 

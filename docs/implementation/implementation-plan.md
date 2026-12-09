@@ -644,6 +644,22 @@ problems were found and fixed on the branch:
 
 Plain-language log of every bug and fix: `bugs found and fixed.md`.
 
+**Demo page from the owner's Figma design (2026-12-10).** `/call` follows the design
+("GT Telecalling Agent", 11 frames, a component library and a style guide):
+- **Picker and controls:** a searchable retailer picker with do-not-call shops locked, and a
+  status strip whose level bars follow the real microphone and agent audio.
+- **Transcript:** notes for language switches, paused selling and escalation.
+- **Right column:** a call result card, order steps with stock labels and suggested rows, and a
+  collapsible "Under the hood" tool timeline.
+- **Error states:** microphone denied (the call is created only after access is granted) and
+  voice failed, which offers text mode.
+- **Assets:** icons are the design's exported SVGs (`static/call/icons`).
+- **Gaps:**
+  - The Figma Starter plan's tool-call limit was reached before two frames could be read. Their
+    icons (wifi-off for voice failure, the connecting spinner) are drawn in the same Lucide
+    line style.
+  - The header shows "Voice ready" when idle, where the design shows "Voice connected".
+
 Still open for acceptance: a full order by voice in Hindi and in English, and the 30-turn latency
 baseline.
 

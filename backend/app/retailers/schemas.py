@@ -69,4 +69,5 @@ class RetailerListItem(BaseModel):
     city: str
     preferred_language: str
     segment: str
+    outlet_type: str
     do_not_call: bool
