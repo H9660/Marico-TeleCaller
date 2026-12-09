@@ -7,7 +7,7 @@ Secrets (provider API keys) are only ever read from the environment, never commi
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -66,7 +66,15 @@ class Settings(BaseSettings):
     exotel_account_sid: str | None = None
     exotel_subdomain: str = "api.exotel.com"  # or api.in.exotel.com (Mumbai), per the account
     exotel_caller_id: str | None = None  # the ExoPhone
-    exotel_sample_rate: Literal[8000, 16000, 24000] = 8000
+    exotel_sample_rate: int = 8000  # 8000, 16000 or 24000 (checked below)
+
+    @field_validator("exotel_sample_rate")
+    @classmethod
+    def _exotel_rate(cls, value: int) -> int:
+        if value not in (8000, 16000, 24000):
+            raise ValueError("EXOTEL_SAMPLE_RATE must be 8000, 16000 or 24000")
+        return value
+
     # D-13: the only numbers that can ever be dialled, workbook retailer ID -> consenting test
     # phone, e.g. {"R002": "+9198XXXXXXXX"}. Never stored in the database or logged (NFR-32).
     exotel_test_numbers: dict[str, SecretStr] = Field(default_factory=dict)

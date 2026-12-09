@@ -116,3 +116,17 @@ def test_a_status_is_applied_once(db_session, test_settings):
 def test_callable_retailers_lists_ids_only_and_only_when_configured(test_settings):
     assert telephony.callable_retailers(phone_settings(test_settings)) == ["R001", "R002"]
     assert telephony.callable_retailers(test_settings) == []
+
+
+def test_exotel_settings_read_from_the_environment(monkeypatch):
+    """Docker passes every setting as text (the first M13 container failed on this)."""
+    from app.core.config import Settings
+
+    monkeypatch.setenv("EXOTEL_SAMPLE_RATE", "16000")
+    monkeypatch.setenv("EXOTEL_TEST_NUMBERS", '{"R002": "+910000000001"}')
+    settings = Settings(_env_file=None)
+    assert settings.exotel_sample_rate == 16000
+    assert settings.exotel_test_numbers["R002"].get_secret_value() == "+910000000001"
+    monkeypatch.setenv("EXOTEL_SAMPLE_RATE", "11025")
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)
