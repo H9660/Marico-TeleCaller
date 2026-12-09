@@ -737,9 +737,11 @@ the order. Shared styles moved to `static/call/theme.css`.
   that exists today (speech-recognition finals).
 - **A confirmed draft on disconnect** is kept and submitted, not cancelled. ADR-004 has no
   CONFIRMED → CANCELLED edge, and the retailer said yes to that version. A person is alerted
-  each time. The owner may prefer cancel-and-call-back.
+  each time. **Owner decision (2026-12-10): keep and submit**, because the retailer has already
+  given the details.
 - **Fallback threshold** is 3, not 2. Two fallback replies in a row (e.g. greeting and first
-  answer) are still tolerated, and the existing M8 test of that case is unchanged.
+  answer) are still tolerated, and the existing M8 test of that case is unchanged. **Owner decision
+  (2026-12-10): 3 is fine.**
 
 ### M13 — Exotel WebSocket transport and call control (M, may be a stretch for the demo) — ADR-014, §5.1
 
