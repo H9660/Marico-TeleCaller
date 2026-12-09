@@ -509,6 +509,11 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
     - Cross-sell: no suggestion was offered in CS14 or EX02. The prompt only limits suggestions; it never asks for one.
     - Angry-then-callback flow: EX01 failed it.
   - This is one run per scenario on a test brain, so it is not the baseline for the API model. The prompt gaps above are a follow-up.
+
+  **Second run (2026-12-09), API model through the AICredits gateway** (`anthropic/claude-haiku-5.5`, OpenAI format, `docs/integrations/aicredits.md`): **15/28 passed**, with 0 invariants broken and 1 fallback, in 9.8 min (about 6 s a retailer turn) for $0.14.
+  - It shares the failures of the first run: CS06, CS10, CS14, CS19, EX01–EX03 and SP04.
+  - New failures: CS13, SP01, SP02, SP03 and SP06. CS08 passed this time.
+  - With one run each, the difference between 19 and 15 is within noise. A 5-run baseline after the prompt follow-up is the real measure.
 - **Changes to the backend found by the suite:**
   - **A-5 enforced in code** (CS15). `conversations.identity` is `PENDING`, `CONFIRMED` or `DENIED`, set from deterministic phrases in the retailer's turn (lexicon `identity_confirmation`, `identity_denial`):
     - `get_retailer_context` and `get_recommendations` need `CONFIRMED` (`IDENTITY_NOT_CONFIRMED`);

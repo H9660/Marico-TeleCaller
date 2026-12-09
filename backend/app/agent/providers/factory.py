@@ -8,6 +8,7 @@ from app.core.config import Settings
 
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 OPENAI_BASE_URL = "https://api.openai.com/v1"
+AICREDITS_BASE_URL = "https://api.aicredits.in/v1"  # aicredits.in/docs/api-reference
 
 
 class BrainConfigError(ValueError):
@@ -63,6 +64,19 @@ def build_llm(settings: Settings) -> LLM:
             model=settings.llm_model,
             max_output_tokens=settings.llm_max_output_tokens,
             max_tokens_field="max_completion_tokens",  # max_tokens is deprecated on OpenAI
+            timeout_seconds=settings.llm_request_timeout_seconds,
+        )
+    if provider == "aicredits":
+        key = _secret(settings.aicredits_api_key)
+        if not key:
+            raise BrainConfigError("LLM_PROVIDER=aicredits needs AICREDITS_API_KEY")
+        return OpenAICompatibleLLM(
+            name="aicredits",
+            base_url=settings.llm_base_url or AICREDITS_BASE_URL,
+            api_key=key,
+            model=settings.llm_model,  # e.g. anthropic/claude-haiku-5.5
+            max_output_tokens=settings.llm_max_output_tokens,
+            max_tokens_field="max_tokens",  # the field their docs name
             timeout_seconds=settings.llm_request_timeout_seconds,
         )
     if provider == "claude_code":  # developer testing on the host only (ADR-019 amendment)

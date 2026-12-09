@@ -31,12 +31,15 @@ class Settings(BaseSettings):
     brain: Literal["none", "llm", "slm"] = "none"
     # "claude_code": the local `claude -p` CLI (docs/integrations/claude-code.md). Developer
     # testing on the host only: not for the demo or production (ADR-019 amendment).
-    llm_provider: Literal["gemini", "openai", "anthropic", "claude_code"] = "gemini"
+    # "aicredits": a prepaid INR gateway to Claude and others, OpenAI format
+    # (docs/integrations/aicredits.md). Requests pass through a third party.
+    llm_provider: Literal["gemini", "openai", "anthropic", "claude_code", "aicredits"] = "gemini"
     llm_model: str | None = None
     llm_base_url: str | None = None  # override the provider's documented base URL
     gemini_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
+    aicredits_api_key: SecretStr | None = None
     anthropic_version: str = "2026-10-21"  # as in Anthropic's documented examples
     claude_code_command: str = "claude"  # the CLI on PATH
     claude_code_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"

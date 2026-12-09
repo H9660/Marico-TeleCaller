@@ -44,6 +44,22 @@ def test_openai_and_anthropic_are_selectable():
     assert isinstance(anthropic, AnthropicLLM)
 
 
+def test_aicredits_uses_its_documented_openai_format_endpoint():
+    llm = build_llm(
+        _settings(
+            brain="llm",
+            llm_provider="aicredits",
+            llm_model="anthropic/claude-haiku-5.5",
+            aicredits_api_key="ac-key",
+        )
+    )
+    assert isinstance(llm, OpenAICompatibleLLM) and llm.name == "aicredits"
+    assert "api.aicredits.in/v1/chat/completions" in repr(llm)
+    assert "ac-key" not in repr(llm)
+    body = llm.build_request([], [])
+    assert body["max_tokens"] == 1024 and "max_completion_tokens" not in body
+
+
 def test_slm_uses_the_configured_server():
     llm = build_llm(
         _settings(
@@ -64,6 +80,7 @@ def test_slm_uses_the_configured_server():
         dict(brain="llm", llm_provider="gemini", gemini_api_key="k"),  # no model
         dict(brain="llm", llm_provider="openai", llm_model="m"),
         dict(brain="llm", llm_provider="anthropic", llm_model="m"),
+        dict(brain="llm", llm_provider="aicredits", llm_model="m"),
         dict(brain="slm", slm_model="m"),  # no URL
         dict(brain="slm", slm_base_url="https://x/v1"),  # no model
     ],

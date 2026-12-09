@@ -838,6 +838,21 @@ the **whole pipeline** on one or the other, not mixing them. Cost per call matte
     every tool (ADR-001).
   - The `LLM` interface, the tools and the business rules are unchanged.
 
+### Amendment (2026-12-09): AICredits gateway as an API provider
+
+- **Added:** `LLM_PROVIDER=aicredits` reaches Claude, and other models, through AICredits, a
+  prepaid INR gateway (`docs/integrations/aicredits.md`).
+  - It uses the existing `OpenAICompatibleLLM` against `https://api.aicredits.in/v1`.
+  - The key is `AICREDITS_API_KEY`.
+  - No new adapter is needed.
+- **Why the OpenAI format:** the gateway's Messages endpoint documents Bearer auth only, and
+  it documents no way to turn off Claude Haiku 5.5's default thinking.
+- **Limits:**
+  - Prompts pass through a third party and are kept for 7 days. That is fine for the
+    synthetic-data prototype. A deployment with real retailer data needs Anthropic's own API,
+    or a reviewed data agreement.
+  - The gateway's `models` fallback array is never sent, so each run measures one model.
+
 ------------------------------------------------------------------------
 
 ## ADR-020: Sarvam for streaming speech-to-text and text-to-speech
