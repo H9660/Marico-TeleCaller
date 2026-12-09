@@ -29,7 +29,18 @@ services:
       BRAIN: ${BRAIN:-none}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
       LLM_MODEL: ${LLM_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_THINKING: ${LLM_THINKING:-disabled}
+      LLM_PROMPT_CACHE: ${LLM_PROMPT_CACHE:-true}
+      LLM_REQUEST_TIMEOUT_SECONDS: ${LLM_REQUEST_TIMEOUT_SECONDS:-20}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AICREDITS_API_KEY: ${AICREDITS_API_KEY:-}
+      # BRAIN=slm (docs/integrations/slm-kaggle.md). LLM_PROVIDER=claude_code is host-only.
+      SLM_BASE_URL: ${SLM_BASE_URL:-}
+      SLM_MODEL: ${SLM_MODEL:-}
+      SLM_API_KEY: ${SLM_API_KEY:-}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       # Browser voice: Docker Desktop needs the TURN relay below (docs/integrations/webrtc.md).
       VOICE_TURN_URL: ${VOICE_TURN_URL:-turn:localhost:3478}

@@ -36,3 +36,10 @@ def test_an_empty_order_and_the_suggestion_flag():
     assert "No product suggestion" in context_block(**PROFILE, draft=None)
     made = context_block(**PROFILE, draft=None, suggestion_made=True)
     assert "do not call get_recommendations again" in made
+
+
+def test_the_policy_says_replies_are_spoken():
+    """Replies go to text-to-speech: lists and symbols would be read out (M11 voice)."""
+    from app.agent.policy import POLICY_PROMPT
+
+    assert "spoken aloud" in POLICY_PROMPT and "no lists" in POLICY_PROMPT
