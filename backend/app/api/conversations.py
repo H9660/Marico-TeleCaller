@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
-from app.agent.models import Conversation, ConversationTurn, ToolCallLog
+from app.agent.models import Conversation, ConversationTurn, ToolCallLog, turns_newest_first
 from app.agent.orchestrator import TurnResult, open_conversation, run_turn
 from app.campaigns import service as campaigns
 from app.catalogue import service as catalogue
@@ -127,7 +127,7 @@ def state(session_id: str, request: Request) -> dict[str, Any]:
         turns = session.scalars(
             select(ConversationTurn)
             .where(ConversationTurn.session_id == session_id)
-            .order_by(ConversationTurn.turn_no.desc(), ConversationTurn.created_at.desc())
+            .order_by(*turns_newest_first())
             .limit(STATE_TURNS)
         ).all()
         names = (

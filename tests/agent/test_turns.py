@@ -681,3 +681,15 @@ def test_the_model_is_told_which_actions_earlier_turns_already_took(
     )
     # Reads are not actions, and the current turn's own calls are not "earlier".
     assert "find_products" not in seen and "validate_order" not in seen
+
+
+def test_history_keeps_the_retailer_line_before_the_agent_reply_on_a_fixed_clock(
+    db_session, clock, adapter, call
+):
+    """Both rows of a turn share a timestamp on a fixed clock: the speaker breaks the tie."""
+    _open(db_session, clock, adapter, call)
+    _confirm_identity(db_session, clock, adapter, call)
+    llm = FakeLLM([reply("Theek hai.")])
+    _turn(db_session, clock, adapter, call, llm, "Parachute chahiye")
+    roles = [m.role for m in llm.calls[0][0] if m.role != "system"]
+    assert roles == ["assistant", "user", "assistant", "user"]

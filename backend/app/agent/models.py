@@ -7,7 +7,7 @@ audit and tests; the transcript is controlled by STORE_TRANSCRIPTS (D-10).
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, case
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -55,6 +55,18 @@ class ConversationTurn(Base):
     # Voice: the retailer cut this agent turn short; `text` holds only what was heard (ADR-013).
     interrupted: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+def turns_newest_first() -> tuple:
+    """ORDER BY for conversation turns, newest first. Within one turn the retailer spoke before
+    the agent replied. Timestamps can tie (a fixed clock in tests and scenario runs), so the
+    speaker breaks the tie: otherwise the model may see its reply before the retailer's line."""
+    speaker_rank = case((ConversationTurn.speaker == "RETAILER", 0), else_=1)
+    return (
+        ConversationTurn.turn_no.desc(),
+        speaker_rank.desc(),
+        ConversationTurn.created_at.desc(),
+    )
 
 
 class ToolCallLog(Base):

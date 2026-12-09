@@ -30,6 +30,7 @@ from app.agent.models import (
     SentimentEvent,
     SuggestionLog,
     ToolCallLog,
+    turns_newest_first,
 )
 from app.agent.policy import (
     POLICY_PROMPT,
@@ -224,7 +225,7 @@ def _history(session: Session, session_id: str) -> list[Message]:
     rows = session.scalars(
         select(ConversationTurn)
         .where(ConversationTurn.session_id == session_id)
-        .order_by(ConversationTurn.turn_no.desc(), ConversationTurn.created_at.desc())
+        .order_by(*turns_newest_first())
         .limit(HISTORY_TURNS)
     ).all()
     messages: list[Message] = []
