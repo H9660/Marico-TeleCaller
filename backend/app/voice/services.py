@@ -30,6 +30,7 @@ def speech_services(state) -> SpeechServices:
                 stream_type=settings.sarvam_stt_stream_type,
                 silence_ms=settings.sarvam_stt_silence_ms,
                 mode=settings.sarvam_stt_mode,
+                auto_language=settings.sarvam_stt_auto_language,
             ),
             tts=SarvamTTS(key, model=settings.sarvam_tts_model),
         )

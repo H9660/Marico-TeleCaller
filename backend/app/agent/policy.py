@@ -160,6 +160,12 @@ def language_instructions(
             "reply, for example [lang: English]. The marker is removed before the reply is "
             "spoken.",
         ]
+        if turn is not None and turn.source == "ASR" and language.detected:
+            # Speech recognition hears what text cannot show: Hindi and Marathi share a script.
+            lines.append(
+                f"Speech recognition heard {language.detected} in the last message. Trust it "
+                "unless the words clearly say otherwise."
+            )
     else:
         lines = [f"Speak {language.current} in this reply."]
     if turn is not None and turn.changed_from:

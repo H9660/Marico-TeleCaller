@@ -206,6 +206,29 @@ voice other than the agent's) were fed at real-time pace with `fast`, 600 ms sil
 format); `language_code=auto` on code-mixed speech (M11 keeps a fixed code per socket and
 reopens it on a language switch, because the `config.update` payload is not in the docs read).
 
+## `language_code=auto` (LIVE, 2026-12-10)
+
+`scripts/probe_sarvam.py --stt-language auto --mode codemix --stream-type fast --silence-ms 600`,
+2 runs per language, synthetic sentences spoken by our TTS voices:
+
+| Spoken | Detected (both runs) | End of speech → final, median |
+|---|---|---|
+| Hindi, English, Tamil, Gujarati, Marathi, Telugu, Kannada, Bengali, Malayalam | its own code (`hi-IN` … `ml-IN`), confidence 1.0 (English 0.99) | 0.87–1.28 s |
+| Odia | `or-IN`, 1.0 | 1.17 s |
+| Hinglish ("हाँ जी, Parachute के दस boxes भेज दो, और payment next week करूँगा") | `hi-IN`, 1.0 | 0.98 s |
+
+- `language` is a full code (`hi-IN`); `language_confidence` is 0–1. Both come on finals.
+- Transcripts are the same as with a fixed code: with `codemix` both write brand names in Latin
+  ("Marico", "Parachute"), which alone lowers the character match to 0.77–0.87 against the
+  native-script reference. Hindi and Bengali transcripts read back word for word.
+- An unsupported value is refused with a fatal `invalid_request` that lists the accepted codes
+  (`auto`, `hi-IN`, … and others we do not use).
+- **Still not measured:** real voices, noise, very short utterances ("haan", "ok"), and 8 kHz
+  phone audio.
+
+The app uses it with `SARVAM_STT_AUTO_LANGUAGE=true`: one STT socket per call, never reopened
+on a language switch, and each final's language feeds the LanguageManager as the ASR signal.
+
 ## First live browser call (2026-12-09)
 
 - With `mode=transcribe` and `hi-IN`, Sarvam returned Hindi in Devanagari ("हाँ ठीक है, कन्फर्म कर दीजिए")

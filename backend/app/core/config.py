@@ -121,6 +121,10 @@ class Settings(BaseSettings):
     sarvam_stt_mode: Literal["codemix", "transcribe"] = "codemix"
     # End-of-turn silence: added straight to response time; S2 suggests 500-700 ms.
     sarvam_stt_silence_ms: int = Field(default=600, ge=200, le=2000)
+    # true: STT detects the language of every utterance (language_code=auto) and reports it
+    # with a confidence; the socket is never reopened on a switch. Measured on 10 languages and
+    # Hinglish, 2026-12-10 (docs/integrations/sarvam.md). false: listen in the call's language.
+    sarvam_stt_auto_language: bool = False
     sarvam_tts_model: str = "bulbul:v4-flash"
     # Browser WebRTC (ADR-017 amendment). A TURN relay is needed for Docker Desktop and over
     # the internet; the browser is given these to relay through (docs/integrations/webrtc.md).

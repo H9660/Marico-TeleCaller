@@ -149,6 +149,9 @@ class SarvamSTTStream:
             yield event
 
     async def set_language(self, language: str) -> None:
+        if self._stt.auto_language:  # STT detects every utterance: nothing to reopen
+            self.language = language
+            return
         if language == self.language or self._closed:
             return
         self._reopening = []
@@ -184,12 +187,15 @@ class SarvamSTT:
         silence_ms: int = 600,
         mode: str = "codemix",
         url: str = STT_URL,
+        auto_language: bool = False,
     ) -> None:
         """`mode="codemix"`: English words come back in Latin script and Indic words in their own
         script ("मेरा phone number है"). With `transcribe`, English speech came back in Devanagari
         and was detected as Hindi (M11 live call, 2026-12-09; docs/integrations/sarvam.md)."""
         self._key = api_key
         self.sample_rate = sample_rate
+        # `language_code=auto`: each final carries `language` and `language_confidence`.
+        self.auto_language = auto_language
         self._query = {
             "model": "saaras:v4",
             "stream_type": stream_type,
@@ -205,7 +211,8 @@ class SarvamSTT:
         return f"SarvamSTT(sample_rate={self.sample_rate})"
 
     async def connect(self, language: str) -> ClientConnection:
-        query = urlencode({**self._query, "language_code": STT_CODES[language]})
+        code = "auto" if self.auto_language else STT_CODES[language]
+        query = urlencode({**self._query, "language_code": code})
         try:
             return await connect(
                 f"{self._url}?{query}",

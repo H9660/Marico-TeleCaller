@@ -19,8 +19,19 @@ KEY = "test-key"
 
 
 class FakeSarvam:
-    def __init__(self, transcripts=(), *, speech_frames=2, final_frames=5, chunks=2, chunk_ms=50):
+    def __init__(
+        self,
+        transcripts=(),
+        *,
+        speech_frames=2,
+        final_frames=5,
+        chunks=2,
+        chunk_ms=50,
+        detected=("hi-IN", 1.0),
+    ):
         self.transcripts = list(transcripts)
+        # With language_code=auto, finals carry the detected language (documented; LIVE).
+        self.detected = list(detected) if isinstance(detected, list) else [detected]
         self.speech_frames = speech_frames
         self.final_frames = final_frames
         self.chunks = chunks
@@ -87,9 +98,13 @@ class FakeSarvam:
             if count == self.final_frames:
                 await ws.send(json.dumps({"event": "vad.speech_end", "utterance_idx": 0}))
                 text = self.transcripts.pop(0) if self.transcripts else ""
-                await ws.send(
-                    json.dumps({"event": "transcript.final", "utterance_idx": 0, "text": text})
-                )
+                final = {"event": "transcript.final", "utterance_idx": 0, "text": text}
+                if query.get("language_code") == "auto":
+                    code, confidence = (
+                        self.detected.pop(0) if len(self.detected) > 1 else (self.detected[0])
+                    )
+                    final |= {"language": code, "language_confidence": confidence}
+                await ws.send(json.dumps(final))
                 count = 0
 
     async def _tts(self, ws, query):

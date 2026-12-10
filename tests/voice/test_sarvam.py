@@ -75,6 +75,36 @@ def test_a_language_switch_reopens_the_recogniser_and_keeps_the_audio():
     assert server.stt_frames[0] == [FRAME] and server.stt_frames[1] == [FRAME]
 
 
+def test_auto_language_detects_each_utterance_and_never_reopens():
+    """STT_AUTO_LANGUAGE (measured live on 10 languages and Hinglish, 2026-12-10): one socket
+    for the whole call, and every final says which language it heard."""
+
+    async def main():
+        async with FakeSarvam(
+            ["haan ji", "how much is it"],
+            final_frames=2,
+            speech_frames=1,
+            detected=[("hi-IN", 1.0), ("en-IN", 0.99)],
+        ) as server:
+            stream = await SarvamSTT(KEY, url=server.stt_url, auto_language=True).open("Hindi")
+            await stream.send(FRAME)
+            await stream.send(FRAME)
+            await stream.set_language("English")  # the reply moved: nothing to reopen
+            await stream.send(FRAME)
+            await stream.send(FRAME)
+            events = [e for e in await collect(stream, 6) if isinstance(e, Transcript)]
+            await stream.close()
+            await asyncio.sleep(0.05)
+            return server, events
+
+    server, events = run(main())
+    assert [q["language_code"] for q in server.stt_connections] == ["auto"]
+    assert [(e.text, e.language, e.language_confidence) for e in events] == [
+        ("haan ji", "hi-IN", 1.0),
+        ("how much is it", "en-IN", 0.99),
+    ]
+
+
 def test_tts_configures_then_speaks_each_sentence_with_a_flush():
     async def main():
         async with FakeSarvam(chunks=3, chunk_ms=40) as server:

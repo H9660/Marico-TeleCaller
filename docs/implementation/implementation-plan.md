@@ -583,7 +583,9 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
   When true, the agent model replies in the retailer's last language and marks it
   (`[lang: English]`); the call follows in the same turn (reason `FOLLOWED`). The two-turn
   implicit switch is off in this mode; explicit requests and D-8 are unchanged. Default false
-  until live calls confirm it.
+  until live calls confirm it. With it, `SARVAM_STT_AUTO_LANGUAGE` lets speech recognition
+  detect every utterance, so any language can follow any other; measured live on 10 languages
+  and Hinglish (`docs/integrations/sarvam.md`).
 
 ### M11 — Voice Gateway and browser WebRTC (L) — ADR-012/013, §5.1
 

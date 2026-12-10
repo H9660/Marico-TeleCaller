@@ -636,9 +636,14 @@ reply is complete before it is spoken. It removes one: the classifier fallback f
 turns is not asked in this mode. At 5 lakh calls a day (about 4 million agent turns) the cost
 is the marker, a few output tokens per reply, and the database work is the one language row
 the turn already updates. The default stays the rules (`false`) until live calls
-show the model's choice is reliable. Known limit: the speech recogniser listens in the call's
-language, so a change between two non-English languages may be transcribed poorly on its first
-utterance; `language_code=auto` (Sarvam) is the next step if that shows up.
+show the model's choice is reliable.
+
+Any-to-any switching needs the speech recogniser to hear the new language too: with a fixed
+`language_code` it listens in the call's language and can garble the first sentence of
+another. With `SARVAM_STT_AUTO_LANGUAGE=true` it detects every utterance (measured live on all
+10 languages and Hinglish, `docs/integrations/sarvam.md`), keeps one socket for the call, and
+its detected language is passed to the model ("Speech recognition heard Marathi"), which
+matters where two languages share a script (Hindi and Marathi, Bengali and Assamese).
 
 ------------------------------------------------------------------------
 

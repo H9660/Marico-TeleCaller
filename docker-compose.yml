@@ -42,6 +42,7 @@ services:
       SLM_MODEL: ${SLM_MODEL:-}
       SLM_API_KEY: ${SLM_API_KEY:-}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_STT_AUTO_LANGUAGE: ${SARVAM_STT_AUTO_LANGUAGE:-false}
       # Phone calls (M13): twilio (the demo, ADR-017 amendment) or exotel. Incomplete settings
       # leave the phone channel off.
       TELEPHONY_PROVIDER: ${TELEPHONY_PROVIDER:-twilio}

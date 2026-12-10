@@ -396,3 +396,24 @@ def test_following_the_model_never_asks_the_classifier(db_session, clock, adapte
         classify=classify,
     )
     assert asked == []
+
+
+@pytest.mark.db
+def test_the_language_speech_recognition_heard_reaches_the_model(db_session, clock, adapter, call):
+    """STT in auto mode tells Marathi from Hindi, which share a script; the model is told."""
+    from app.language.manager import SpeechLanguage
+
+    _open(db_session, clock, adapter, call)
+    llm = FakeLLM([reply("[lang: Marathi] Ho, sangto.")])
+    result = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        llm,
+        "मला दहा डबे पाहिजेत",
+        speech=SpeechLanguage("mr-IN", 1.0),
+        language_follows_model=True,
+    )
+    assert "Speech recognition heard Marathi" in _system_text(llm)
+    assert result.language == "Marathi"  # Hindi to Marathi in the same reply

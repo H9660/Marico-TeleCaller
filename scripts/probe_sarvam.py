@@ -8,6 +8,11 @@ times the barge-in path: closing a TTS socket mid-reply and opening a fresh one.
 Usage (from the repo root; needs SARVAM_API_KEY in .env; spends a little credit):
     python scripts/probe_sarvam.py [--runs 3] [--langs hi-IN,en-IN] [--sample-rate 16000]
         [--stream-type balanced] [--silence-ms 1000] [--save-dir DIR] [--show-text]
+        [--stt-language auto] [--mode codemix]
+
+`--stt-language auto` asks STT to detect the language (each final then carries `language`
+and `language_confidence`, printed per run). The language `hi-en` speaks a Hinglish line
+with the Hindi voice, to see how detection treats code-mixing.
 
 Only synthetic sentences are used. Transcripts are not printed unless --show-text is given.
 The key is never printed.
@@ -82,6 +87,10 @@ SPEAKERS = {
     "ml-IN": "aparna_hi_customer",
     "od-IN": "aparna_hi_customer",
 }
+# Code-mixed: spoken by the Hindi voice (TTS code hi-IN), heard by STT as whatever it detects.
+SENTENCES["hi-en"] = "हाँ जी, Parachute के दस boxes भेज दो, और payment next week करूँगा।"
+SPEAKERS["hi-en"] = SPEAKERS["hi-IN"]
+TTS_LANG = {"hi-en": "hi-IN"}
 # Realtime STT spells Odia "or-IN"; TTS spells it "od-IN".
 STT_CODES = {"od-IN": "or-IN"}
 
@@ -119,7 +128,7 @@ async def tts(key: str, lang: str, rate: int) -> dict:
                 {
                     "type": "config",
                     "data": {
-                        "language_code": lang,
+                        "language_code": TTS_LANG.get(lang, lang),
                         "speaker": SPEAKERS[lang],
                         "output_audio_codec": "linear16",
                         "speech_sample_rate": rate,
@@ -158,11 +167,19 @@ async def tts(key: str, lang: str, rate: int) -> dict:
 
 
 async def stt(
-    key: str, lang: str, rate: int, pcm: bytes, stream_type: str, silence_ms: int
+    key: str,
+    lang: str,
+    rate: int,
+    pcm: bytes,
+    stream_type: str,
+    silence_ms: int,
+    stt_language: str | None = None,
+    mode: str | None = None,
 ) -> dict:
     query = urlencode(
         {
-            "language_code": STT_CODES.get(lang, lang),
+            "language_code": stt_language or STT_CODES.get(lang, TTS_LANG.get(lang, lang)),
+            **({"mode": mode} if mode else {}),
             "model": STT_MODEL,
             "sample_rate": str(rate),
             "encoding": "linear16",
@@ -206,6 +223,9 @@ async def stt(
                 result["first_partial"] = result["first_partial"] or time.perf_counter() - t_stream
             elif event == "transcript.final":
                 result["text"] += (" " if result["text"] else "") + msg.get("text", "")
+                result.setdefault("detected", []).append(
+                    (msg.get("language"), msg.get("language_confidence"))
+                )
                 if speech_end_sent and result["final_after_speech"] is None:
                     result["final_after_speech"] = time.perf_counter() - speech_end_sent[0]
             elif event == "session.end":
@@ -270,6 +290,8 @@ async def main() -> int:
     parser.add_argument("--silence-ms", type=int, default=1000, help="VAD end-of-turn silence")
     parser.add_argument("--show-text", action="store_true")
     parser.add_argument("--save-dir", type=Path, help="save each TTS clip as WAV to listen to")
+    parser.add_argument("--stt-language", help="STT language_code for every run, e.g. auto")
+    parser.add_argument("--mode", help="STT mode, e.g. codemix (default: the service's)")
     args = parser.parse_args()
 
     settings = ProbeSettings()
@@ -308,12 +330,21 @@ async def main() -> int:
                     w.setframerate(args.sample_rate)
                     w.writeframes(spoken["pcm"])
             heard = await stt(
-                key, lang, args.sample_rate, spoken["pcm"], args.stream_type, args.silence_ms
+                key,
+                lang,
+                args.sample_rate,
+                spoken["pcm"],
+                args.stream_type,
+                args.silence_ms,
+                args.stt_language,
+                args.mode,
             )
+            if args.stt_language:
+                print(f"  run {run + 1}: detected {heard.get('detected')}")
             match = difflib.SequenceMatcher(
                 None, _normalise(SENTENCES[lang]), _normalise(heard["text"])
             ).ratio()
-            cut = await barge_in(key, lang, args.sample_rate)
+            cut = await barge_in(key, TTS_LANG.get(lang, lang), args.sample_rate)
             for k, v in (
                 ("tts_connect", spoken["connect"]),
                 ("tts_first", spoken["first_audio"]),
