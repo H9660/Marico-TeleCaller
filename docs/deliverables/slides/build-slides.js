@@ -77,7 +77,7 @@ async function solutionDeck() {
 
   // 1. Title and headline results
   let s = pres.addSlide({ masterName: "DARK_TITLE", sectionTitle: "Solution" });
-  s.addText("An AI sales rep that calls, recommends and takes the order", { placeholder: "title" });
+  s.addText("An AI sales representative that calls, recommends and takes the order", { placeholder: "title" });
   s.addText("Marico General Trade telecalling agent · working prototype", { placeholder: "body" });
   const stats = [
     ["9", "voice orders, in Hindi, English, Gujarati and Bengali"],
@@ -241,7 +241,7 @@ async function scaleDeck() {
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Scalability" });
   s.addText("Languages and regions are configuration; cost is per minute", { placeholder: "title" });
   const points = [
-    ["Languages", "Each language is a speech setting plus word lists reviewed by a native speaker; one pipeline serves all ten."],
+    ["Languages", "One pipeline serves all ten. Each sentence's language is detected and the reply switches on the same turn, with no extra model call."],
     ["Regions", "Calling windows, distributors and stock are modelled per retailer, so a region is data and a telephony route."],
     ["Capacity", "Speech streams are the first limit: schedule each language's capacity with its calling windows."],
   ];
