@@ -13,6 +13,26 @@ interprets and talks (ADR-001).
 - Delivery plan and status: [`docs/implementation/implementation-plan.md`](docs/implementation/implementation-plan.md)
 - Synthetic data (ground truth): [`docs/Marico_Synthetic_Data.xlsx`](docs/Marico_Synthetic_Data.xlsx)
 
+## Screenshots
+
+All data is synthetic (the challenge workbook).
+
+**Call workspace** (`/`): a live voice or text call. The transcript shows each line's language;
+the right panel shows the retailer, the call state and the order as it moves from draft to
+read-back, confirmation and submission. "Under the hood" lists every tool call the model made.
+
+![Call workspace: an order confirmed and submitted in English](docs/images/call-workspace.png)
+
+**Orders** (`/orders`): every order placed on a call, newest first, at the distributor billing
+price.
+
+![Orders page: 15 orders, total value and average order value](docs/images/orders.png)
+
+**Reports** (`/reports`): campaign metrics with filters, call outcomes, a cost estimate and the
+trace of any call from a single ID.
+
+![Reports page: attempts, conversion, order value, call quality and outcomes](docs/images/reports.png)
+
 ## Status
 
 | Milestone | State |

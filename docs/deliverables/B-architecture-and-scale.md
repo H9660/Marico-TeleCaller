@@ -11,7 +11,7 @@ Every figure is labelled with its source:
 | Layer | Choice | Why |
 |---|---|---|
 | Voice interface | Browser over WebRTC (Pipecat SmallWebRTC, used as transport only, with a TURN relay); phone over Twilio Media Streams, or Exotel | One Voice Gateway serves every transport. The same test suite runs against all four (ADR-017). |
-| Speech to text | Sarvam `saaras:v4`, streaming, `codemix` mode | 10 Indian languages. English words stay in Latin script, so code-mixed speech is understood (ADR-020). |
+| Speech to text | Sarvam `saaras:v4`, streaming, `codemix` mode, `language_code=auto` | 10 Indian languages. The language of every sentence is detected (measured correct on all 10 and on Hinglish), so the retailer can move between any two. English words stay in Latin script, so code-mixed speech is understood (ADR-020). |
 | Text to speech | Sarvam `bulbul:v4-flash`, streaming | Native voices per language; one spare socket is kept warm, so a reply starts in about 0.13 s (measured). |
 | Language model | Claude Haiku 5.5 (via AICredits), with prompt caching and thinking off | Holds the conversation and calls tools. A provider-agnostic interface lets Gemini, OpenAI, Anthropic or a small local model be swapped in by config (ADR-019). Caching cut model cost by 75% (measured). |
 | Conversation logic | A backend orchestrator with 20 bounded tools, guardrails and a per-call sentiment tracker | The model proposes; the backend decides. Identity, stock, prices, confirmation and submission are decided in code (ADR-001). |
@@ -39,8 +39,14 @@ flowchart LR
 1. The campaign worker picks eligible retailers by need (see C) and places the call.
 2. Each retailer turn: the gateway streams audio to speech recognition. When the retailer stops
    speaking, the orchestrator reads the per-turn signals (sentiment, identity, the language
-   decision) and asks the model for the next step. It then runs the tools the model asks for,
-   applies the guardrails, and streams the reply to speech output sentence by sentence.
+   speech recognition heard) and asks the model for the next step. It then runs the tools the
+   model asks for, applies the guardrails, and streams the reply to speech output sentence by
+   sentence.
+   **Language:** the model replies in the language the retailer just used and marks the reply
+   with it. The backend checks that the language can be spoken and moves the voice and the
+   recogniser on that same reply, so a change of language never takes an extra turn and adds
+   no model call (ADR-015 amendments, 2026-12-10; settings `LANGUAGE_FOLLOWS_MODEL` and
+   `SARVAM_STT_AUTO_LANGUAGE`).
 3. **Barge-in:** speech from the retailer clears playback at once. Only sentences played in full
    count as heard, so an unheard read-back can never be confirmed (ADR-013).
 4. **The order:** a draft is built, validated against live stock, read back, confirmed and

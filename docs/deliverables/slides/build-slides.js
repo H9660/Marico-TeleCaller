@@ -81,12 +81,12 @@ async function solutionDeck() {
   s.addText("Marico General Trade telecalling agent · working prototype", { placeholder: "body" });
   const stats = [
     ["9", "voice orders, in Hindi, English, Gujarati and Bengali"],
-    ["10", "Indian languages through one speech pipeline"],
+    ["10", "Indian languages; the call switches on the same reply"],
     ["20", "backend tools: the model proposes, code decides"],
-    ["977", "automated tests, run in CI on every change"],
+    ["995", "automated tests, run in CI on every change"],
   ];
   stats.forEach(([v, l], i) => stat(s, C, `Headline ${i + 1}`, 0.7 + i * 3.05, 4.7, 2.75, v, l, C.background1, C.accent5));
-  s.addNotes("Sources: voice orders and languages from the call database (2026-12-10); 10 languages from spike S2 (docs/integrations/sarvam.md); 20 tools in backend/app/agent/tools.py; 977 tests from the M14 regression gate.");
+  s.addNotes("Sources: voice orders and languages from the call database (2026-12-10); 10 languages from spike S2 (docs/integrations/sarvam.md); 20 tools in backend/app/agent/tools.py; 995 tests from the regression gate (2026-12-10). Language switching: speech recognition detects each sentence's language (measured on all 10 and Hinglish) and the reply follows in the same turn (ADR-015 amendments, 2026-12-10).");
 
   // 2. Architecture
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Solution" });
@@ -95,8 +95,8 @@ async function solutionDeck() {
   const top = [
     ["Retailer", "phone (Twilio / Exotel) or browser (WebRTC)"],
     ["Voice gateway", "buffering, turn detection, barge-in"],
-    ["Sarvam speech", "streaming STT in, TTS out"],
-    ["Agent orchestrator", "turns, tools, guardrails, sentiment"],
+    ["Sarvam speech", "streaming STT, language per sentence; TTS out"],
+    ["Agent orchestrator", "turns, tools, guardrails, sentiment, language"],
     ["Language model", "Claude Haiku 5.5, swappable"],
   ];
   top.forEach(([t, sub], i) => box(s, C, `Pipeline ${i + 1}`, xs[i], row, w, h, t, sub, i === 3 ? C.accent1 : C.background2, i === 3 ? C.background1 : null));
@@ -112,7 +112,7 @@ async function solutionDeck() {
   s.addText("The model proposes. The backend decides identity, stock, prices, confirmation and submission.", {
     objectName: "Principle", x: 10.8, y: 3.75, w: 2.1, h: 2.65, fontSize: 15, italic: true, color: C.accent1, valign: "top", isTextBox: true, margin: 0,
   });
-  s.addNotes("One deployable (modular monolith, ADR-010). The same gateway test suite runs against the browser, Twilio, Exotel and fake transports (ADR-017). Tool arguments never carry the retailer or distributor ID; the backend takes them from the call session (ADR-001, ADR-003).");
+  s.addNotes("One deployable (modular monolith, ADR-010). The same gateway test suite runs against the browser, Twilio, Exotel and fake transports (ADR-017). Tool arguments never carry the retailer or distributor ID; the backend takes them from the call session (ADR-001, ADR-003). Language: speech recognition reports the language of every sentence; the model replies in it and marks the reply; the backend checks the language can be spoken and moves the voice and the recogniser on that same reply (ADR-015 amendments, 2026-12-10). No extra model call.");
 
   // 3. Stack
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Solution" });
@@ -121,7 +121,7 @@ async function solutionDeck() {
   const rows = [
     [head("Layer"), head("Choice"), head("Why")],
     ["Voice interface", "Browser WebRTC (Pipecat, TURN); phone via Twilio or Exotel", "One gateway, transports interchangeable"],
-    ["Speech to text", "Sarvam saaras:v4, streaming, code-mix mode", "10 languages; English words kept in Latin script"],
+    ["Speech to text", "Sarvam saaras:v4, streaming, auto language, code-mix", "10 languages detected per sentence; English kept in Latin"],
     ["Text to speech", "Sarvam bulbul:v4-flash, streaming", "Native voices; first audio in about 0.13 s"],
     ["Language model", "Claude Haiku 5.5 with prompt caching", "Tool use; 75% cheaper with caching; provider switch"],
     ["Conversation logic", "Orchestrator, 20 tools, guardrails, sentiment tracker", "Business rules enforced in code, not prompts"],
