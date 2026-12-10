@@ -268,3 +268,131 @@ def test_the_model_cannot_switch_the_language_unasked_on_the_greeting(
     llm = FakeLLM([tool("switch_language", language="English"), reply("Hello.")])
     result = _turn(db_session, clock, adapter, call, llm, None)
     assert result.tool_calls[0].code == "NO_REQUEST" and result.language == "Hindi"
+
+
+# --- the language follows the agent model (ADR-015 amendment, 2026-12-10) ------------------
+
+
+@pytest.mark.db
+def test_the_reply_follows_the_retailers_language_in_the_same_turn(
+    db_session, clock, adapter, call
+):
+    """Owner, 2026-12-10: the agent took a turn to follow a change of language. With
+    LANGUAGE_FOLLOWS_MODEL the model's marked reply moves the call at once."""
+    from sqlalchemy import select
+
+    from app.agent.models import ConversationTurn
+
+    follow = dict(language_follows_model=True)
+    _open(db_session, clock, adapter, call)
+    llm = FakeLLM([reply("[lang: English] Sure. Parachute 500 ml is 105 rupees a piece.")])
+    english = _turn(
+        db_session, clock, adapter, call, llm, "Can you tell me the price of Parachute?", **follow
+    )
+    assert english.language == "English"  # this very reply is spoken in English
+    assert english.reply == "Sure. Parachute 500 ml is 105 rupees a piece."
+    system = _system_text(llm)
+    assert "language of the retailer's last message" in system
+    assert "Speak Hindi in this reply." not in system
+    events = language.list_events(db_session, call)
+    assert [(e.from_language, e.to_language, e.reason, e.source) for e in events][-1] == (
+        "Hindi",
+        "English",
+        "FOLLOWED",
+        "MODEL",
+    )
+    hindi = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([reply("[lang: Hindi] Ji, kitne piece bhejun?")]),
+        "Achha theek hai, bhej do",
+        **follow,
+    )
+    assert hindi.language == "Hindi" and hindi.reply == "Ji, kitne piece bhejun?"
+    stored = db_session.scalars(
+        select(ConversationTurn.text).where(
+            ConversationTurn.session_id == call, ConversationTurn.speaker == "AGENT"
+        )
+    ).all()
+    assert not any("[lang" in text for text in stored)  # the marker is never stored
+
+
+@pytest.mark.db
+def test_an_unmarked_or_unspeakable_reply_keeps_the_calls_language(
+    db_session, clock, adapter, call
+):
+    follow = dict(language_follows_model=True)
+    _open(db_session, clock, adapter, call)
+    unmarked = _turn(
+        db_session, clock, adapter, call, FakeLLM([reply("Ji, boliye.")]), "Hello", **follow
+    )
+    assert unmarked.language == "Hindi"
+    assamese = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([reply("[lang: Assamese] ...")]),
+        "Haan ji",
+        **follow,
+    )
+    assert assamese.language == "Hindi"  # no voice for Assamese (plan D-8)
+
+
+@pytest.mark.db
+def test_by_default_the_rules_decide_and_a_marker_is_still_never_spoken(
+    db_session, clock, adapter, call
+):
+    _open(db_session, clock, adapter, call)
+    result = _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([reply("[lang: English] Sure.")]),
+        "Can you tell me the price of Parachute?",
+    )
+    assert result.language == "Hindi"  # one English turn: the rules wait for a second
+    assert result.reply == "Sure."
+
+
+@pytest.mark.db
+def test_the_setting_reaches_the_turn_endpoint(test_settings, db_engine, committed):
+    with committed() as session, session.begin():
+        call = live_session(session, "R002", at(18))
+    llm = FakeLLM([Reply("[lang: Hindi] Namaste."), Reply("[lang: English] Sure, 105 rupees.")])
+    settings = test_settings.model_copy(update={"language_follows_model": True})
+    app = create_app(settings, clock=at(18), engine=db_engine, llm=llm)
+    with TestClient(app) as client:
+        opened = client.post(f"/api/v1/conversations/{call}/open").json()
+        assert (opened["language"], opened["reply"]) == ("Hindi", "Namaste.")
+        body = client.post(
+            f"/api/v1/conversations/{call}/turns", json={"utterance": "What is the price?"}
+        ).json()
+        assert (body["language"], body["reply"]) == ("English", "Sure, 105 rupees.")
+
+
+@pytest.mark.db
+def test_following_the_model_never_asks_the_classifier(db_session, clock, adapter, call):
+    """At 5 lakh calls a day an extra model call per ambiguous turn matters: the agent model
+    already picks the reply's language, so the classifier is not asked."""
+    asked = []
+
+    def classify(text, candidates):
+        asked.append(text)
+        return Detection("English", 0.99, candidates)
+
+    _open(db_session, clock, adapter, call)
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        FakeLLM([reply("[lang: Hindi] Ji.")]),
+        "haan ok theek hai bro",
+        language_follows_model=True,
+        classify=classify,
+    )
+    assert asked == []

@@ -163,3 +163,15 @@ time zone), and the backend refused it.
 **Fix:** the agent is now told the current time and the retailer's calling window, and is
 told to give a same-day time as "19:00". The backend still picks the slot: 7 pm is where
 this retailer's window ends, so the call moves to the next evening and the agent says so.
+
+### The agent took a turn to follow a change of language
+
+**Found:** Thu, 10 Dec 2026
+
+When the retailer moved from Hindi to English, the agent's next reply was still in Hindi; only
+the reply after that was in English. The rule waited for two English turns in a row, so the
+call sounded like a mix of languages.
+
+**Fix (on trial):** with the new setting `LANGUAGE_FOLLOWS_MODEL=true`, the AI model replies in
+the language the retailer just used and labels its reply with that language. The call, the
+voice and the speech recogniser switch on that same reply. The label is never spoken.

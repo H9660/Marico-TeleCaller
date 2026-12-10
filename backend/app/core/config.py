@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     # "llm": an API model chosen by LLM_PROVIDER. "slm": a self-hosted OpenAI-compatible server.
     # "none": no model; every turn gets the controlled fallback. The whole pipeline uses one.
     brain: Literal["none", "llm", "slm"] = "none"
+    # The agent model picks each reply's language from the retailer's last message and marks
+    # it ([lang: English]); the call follows it at once (ADR-015 amendment, 2026-12-10).
+    # False: the LanguageManager's rules decide, and an implicit change needs two turns.
+    language_follows_model: bool = False
     # "claude_code": the local `claude -p` CLI (docs/integrations/claude-code.md). Developer
     # testing on the host only: not for the demo or production (ADR-019 amendment).
     # "aicredits": a prepaid INR gateway to Claude and others, OpenAI format

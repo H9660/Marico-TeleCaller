@@ -34,6 +34,7 @@ class Reason(StrEnum):
     EXPLICIT = "EXPLICIT"  # the retailer asked for the language
     IMPLICIT = "IMPLICIT"  # the retailer kept speaking it
     CHOICE = "CHOICE"  # the answer to "Hindi or English?" (plan D-8)
+    FOLLOWED = "FOLLOWED"  # the agent model replied in the language the retailer used
 
 
 class Source(StrEnum):
@@ -137,8 +138,11 @@ def observe(
     *,
     speech: SpeechLanguage | None = None,
     classify: Classifier | None = None,
+    implicit: bool = True,
 ) -> Decision:
-    """The language state after one retailer turn."""
+    """The language state after one retailer turn. With `implicit=False` (the agent model
+    picks each reply's language, `follow`), a new language heard is recorded but not
+    switched to here; explicit requests and the D-8 choice still are."""
     requested = explicit_request(text)
     if requested is not None:
         return request(state, requested, Source.REQUEST)
@@ -160,7 +164,17 @@ def observe(
         return _settle(state, language, Reason.CHOICE, source)
     if language == state.current:
         return Decision(replace(state, streak_language=None, streak=0), source=source)
+    if not implicit:
+        return Decision(state, source=source)
     streak = state.streak + 1 if state.streak_language == language else 1
     if streak >= SWITCH_AFTER_TURNS:
         return _settle(state, language, Reason.IMPLICIT, source)
     return Decision(replace(state, streak_language=language, streak=streak), source=source)
+
+
+def follow(state: LanguageState, language: str) -> Decision:
+    """The agent model replied in `language`, the one the retailer used (its reply marker).
+    It switches at once if the language can be spoken; anything else changes nothing."""
+    if language not in SPOKEN or language == state.current or state.awaiting_choice:
+        return Decision(state, source=Source.MODEL)
+    return _settle(state, language, Reason.FOLLOWED, Source.MODEL)

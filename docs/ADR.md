@@ -615,6 +615,31 @@ This adds no model call: the agent model already reads every turn. The determini
 check still runs first, and implicit switching (two turns in a new language) stays
 deterministic. The model is told to call the tool only when the retailer asks.
 
+**Amendment (2026-12-10, owner request after live calls; on trial behind a setting): the reply
+follows the retailer's language in the same turn.** With the two-turn rule, the first reply
+after a retailer changed language was still in the old language, and the call sounded mixed.
+With `LANGUAGE_FOLLOWS_MODEL=true`:
+
+- The agent model is told to reply in the language of the retailer's last message, and to keep
+  the call's language when that message has no clear language ("ok", a number, a product
+  name) or mixes it with English. It begins each reply with a marker, `[lang: English]`.
+- The backend reads the marker and switches at once (reason `FOLLOWED`, source `MODEL`), so
+  the same reply, the speech recogniser and the voice all move to it. The marker is removed
+  before the reply is spoken or stored. A missing marker, or a language that cannot be spoken
+  (plan D-8), changes nothing.
+- Explicit requests, the `switch_language` tool and the D-8 "Hindi or English?" choice work as
+  before. The deterministic signals still run and are recorded; only the two-turn implicit
+  switch is off.
+
+This adds no model call and no latency: the agent model already reads every turn, and the
+reply is complete before it is spoken. It removes one: the classifier fallback for ambiguous
+turns is not asked in this mode. At 5 lakh calls a day (about 4 million agent turns) the cost
+is the marker, a few output tokens per reply, and the database work is the one language row
+the turn already updates. The default stays the rules (`false`) until live calls
+show the model's choice is reliable. Known limit: the speech recogniser listens in the call's
+language, so a change between two non-English languages may be transcribed poorly on its first
+utterance; `language_code=auto` (Sarvam) is the next step if that shows up.
+
 ------------------------------------------------------------------------
 
 ## ADR-016: Define the order format that the agent should follow for the distributor system

@@ -19,6 +19,7 @@ from app.language.manager import (
     LanguageState,
     Source,
     SpeechLanguage,
+    follow,
     initial_state,
     observe,
     request,
@@ -143,9 +144,10 @@ def observe_turn(
     *,
     speech: SpeechLanguage | None = None,
     classify: Classifier | None = None,
+    implicit: bool = True,
 ) -> LanguageTurn:
     row = _row(session, session_id, lock=True)
-    decision = observe(_state(row), text, speech=speech, classify=classify)
+    decision = observe(_state(row), text, speech=speech, classify=classify, implicit=implicit)
     return _apply(session, clock, session_id, turn_no, row, decision)
 
 
@@ -161,6 +163,15 @@ def request_language(
     row = _row(session, session_id, lock=True)
     decision = request(_state(row), language, Source.MODEL)
     return _apply(session, clock, session_id, turn_no, row, decision)
+
+
+def follow_reply(
+    session: Session, clock: Clock, session_id: str, turn_no: int, language: str
+) -> LanguageTurn:
+    """The agent model marked its reply as `language` (LANGUAGE_FOLLOWS_MODEL): the call moves
+    to it at once, so the same reply, the speech recogniser and the voice all use it."""
+    row = _row(session, session_id, lock=True)
+    return _apply(session, clock, session_id, turn_no, row, follow(_state(row), language))
 
 
 def list_events(session: Session, session_id: str) -> list[LanguageEventView]:

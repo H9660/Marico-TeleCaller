@@ -106,6 +106,7 @@ def _run(app: Any, session_id: str, utterance: str | None, correlation_id: str |
             correlation_id=correlation_id,
             store_transcript=state.store_transcript,
             classify=state.language_classifier,
+            language_follows_model=state.language_follows_model,
         )
     return result
 

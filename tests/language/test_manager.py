@@ -251,3 +251,41 @@ def test_a_model_request_for_a_language_that_cannot_be_spoken_changes_nothing():
     decision = request(HINDI, "Assamese", Source.MODEL)
     assert decision.state == HINDI and decision.unsupported == "Assamese"
     assert decision.reason is None
+
+
+# --- the language follows the agent model (ADR-015 amendment, 2026-12-10) ------------------
+
+
+def test_without_implicit_switching_a_new_language_is_recorded_not_switched_to():
+    from app.language.manager import observe as observe_turn
+
+    first = observe_turn(HINDI, "Can you tell me the price?", speech=en(), implicit=False)
+    second = observe_turn(first.state, "I need ten of them.", speech=en(), implicit=False)
+    assert second.state.current == "Hindi" and second.reason is None
+    assert second.state.detected == "English" and second.state.streak == 0
+    asked = observe_turn(second.state, "Let us talk in English please", implicit=False)
+    assert asked.state.current == "English" and asked.reason == Reason.EXPLICIT
+
+
+def test_following_the_model_switches_at_once():
+    from app.language.manager import follow
+
+    decision = follow(HINDI, "English")
+    assert decision.state.current == "English" and decision.state.previous == "Hindi"
+    assert (decision.changed_from, decision.reason, decision.source) == (
+        "Hindi",
+        Reason.FOLLOWED,
+        Source.MODEL,
+    )
+    back = follow(decision.state, "Hindi")
+    assert back.state.current == "Hindi" and back.reason == Reason.FOLLOWED
+
+
+def test_following_the_model_never_moves_to_a_language_that_cannot_be_spoken():
+    from app.language.manager import follow
+
+    assert follow(HINDI, "Assamese").state == HINDI  # no voice for it (plan D-8)
+    assert follow(HINDI, "Klingon").state == HINDI
+    assert follow(HINDI, "Hindi").reason is None
+    choosing = initial_state("Assamese")  # asked "Hindi or English?": the answer decides
+    assert follow(choosing, "Tamil").state == choosing

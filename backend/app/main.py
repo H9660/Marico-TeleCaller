@@ -109,6 +109,7 @@ def create_app(
     app.state.telephony_client = telephony_client or _telephony_client(settings)
     app.state.turn_timeout_seconds = turn_timeout_seconds
     app.state.store_transcript = store_transcript
+    app.state.language_follows_model = settings.language_follows_model
 
     app.add_middleware(CorrelationIdMiddleware)
     register_error_handlers(app)

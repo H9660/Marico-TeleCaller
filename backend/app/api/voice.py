@@ -104,6 +104,7 @@ async def offer(session_id: str, body: SmallWebRTCRequest, request: Request):
         timeout_seconds=state.turn_timeout_seconds,
         store_transcript=state.store_transcript,
         classify=state.language_classifier,
+        language_follows_model=state.language_follows_model,
         transport_name="BROWSER",
     )
     # The call must be live before media is accepted (CALL_SESSION_NOT_FOUND, ALREADY_ENDED).

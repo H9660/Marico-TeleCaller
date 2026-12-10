@@ -75,3 +75,33 @@ def test_the_policy_says_how_to_give_a_callback_time():
     from app.agent.policy import POLICY_PROMPT
 
     assert "pass after as 24-hour HH:MM" in POLICY_PROMPT
+
+
+def test_the_language_mark_is_read_and_removed():
+    from app.agent.orchestrator import split_language_mark
+
+    assert split_language_mark("[lang: English] Sure, ten pieces.") == (
+        "English",
+        "Sure, ten pieces.",
+    )
+    assert split_language_mark("[LANG=hindi]Ji, dus piece.") == ("Hindi", "Ji, dus piece.")
+    assert split_language_mark("Ji, dus piece.") == (None, "Ji, dus piece.")
+    assert split_language_mark("[lang: Tamil] Sari. [lang: Tamil]") == ("Tamil", "Sari.")
+
+
+def test_language_instructions_when_the_language_follows_the_model():
+    from app.agent.policy import language_instructions
+    from app.language.schemas import LanguageView
+
+    view = LanguageView(
+        preferred="Hindi",
+        current="Hindi",
+        previous=None,
+        detected=None,
+        confidence=0.0,
+        awaiting_choice=False,
+    )
+    text = language_instructions(view, None, follows_model=True)
+    assert "language of the retailer's last message" in text
+    assert "[lang: <language>]" in text and "The call is in Hindi now" in text
+    assert "Speak Hindi in this reply." in language_instructions(view, None)

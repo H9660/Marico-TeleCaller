@@ -63,6 +63,7 @@ services:
       COST_PER_CALL_MINUTE_INR: ${COST_PER_CALL_MINUTE_INR:-}
       COST_PER_AGENT_TURN_INR: ${COST_PER_AGENT_TURN_INR:-}
       COST_PER_TEXT_TURN_INR: ${COST_PER_TEXT_TURN_INR:-}
+      LANGUAGE_FOLLOWS_MODEL: ${LANGUAGE_FOLLOWS_MODEL:-false}
       # Browser voice: Docker Desktop needs the TURN relay below (docs/integrations/webrtc.md).
       # 127.0.0.1, not localhost: avoids the IPv6 address (::1) that localhost may resolve to.
       VOICE_TURN_URL: ${VOICE_TURN_URL:-turn:127.0.0.1:3478}

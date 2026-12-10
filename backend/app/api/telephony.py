@@ -156,6 +156,7 @@ async def _serve_stream(
         timeout_seconds=state.turn_timeout_seconds,
         store_transcript=state.store_transcript,
         classify=state.language_classifier,
+        language_follows_model=state.language_follows_model,
         transport_name=name,
     )
     try:

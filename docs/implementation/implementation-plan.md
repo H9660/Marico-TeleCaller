@@ -579,6 +579,11 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
   - a native-speaker review of the lexicon and of the fallback texts;
   - whether Hindi replies should be written in Devanagari for TTS (Sarvam advises native script; M11);
   - the thresholds (2 turns, 0.75, 0.8) to be tuned on tier-2 and voice runs (ADR-015 "requires experimentation").
+- **Added 2026-12-10 (owner request, on trial; ADR-015 amendment):** `LANGUAGE_FOLLOWS_MODEL`.
+  When true, the agent model replies in the retailer's last language and marks it
+  (`[lang: English]`); the call follows in the same turn (reason `FOLLOWED`). The two-turn
+  implicit switch is off in this mode; explicit requests and D-8 are unchanged. Default false
+  until live calls confirm it.
 
 ### M11 — Voice Gateway and browser WebRTC (L) — ADR-012/013, §5.1
 

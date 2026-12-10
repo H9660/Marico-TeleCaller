@@ -7,6 +7,7 @@ here is a substitute for an enforced rule (ADR-001).
 from datetime import datetime, time
 
 from app.agent.sentiment import Level, SentimentState
+from app.language.codes import SPOKEN
 from app.language.schemas import LanguageTurn, LanguageView
 from app.orders.schemas import DraftView
 
@@ -142,10 +143,25 @@ def state_instructions(
     return "\n".join(lines)
 
 
-def language_instructions(language: LanguageView, turn: LanguageTurn | None) -> str:
-    """Which language to speak, from the LanguageManager (ADR-015). The backend decides it;
-    the model only follows it."""
-    lines = [f"Speak {language.current} in this reply."]
+def language_instructions(
+    language: LanguageView, turn: LanguageTurn | None, *, follows_model: bool = False
+) -> str:
+    """Which language to speak (ADR-015). By default the LanguageManager decides and the model
+    only follows it. With `follows_model` the model picks the reply's language from the
+    retailer's last message and marks it; the backend checks the mark and follows it."""
+    if follows_model and not language.awaiting_choice:
+        lines = [
+            "Reply in the language of the retailer's last message, so a change of language is "
+            "followed in the same reply. You can speak: " + ", ".join(sorted(SPOKEN)) + ". "
+            f"The call is in {language.current} now: keep it when the last message has no "
+            'clear language ("ok", "haan", a number or a product name) or mixes it with '
+            "English, and on the greeting. Never mix two languages in one reply.",
+            "Begin every reply with the marker [lang: <language>] naming the language of the "
+            "reply, for example [lang: English]. The marker is removed before the reply is "
+            "spoken.",
+        ]
+    else:
+        lines = [f"Speak {language.current} in this reply."]
     if turn is not None and turn.changed_from:
         lines.append(
             f"The conversation has moved from {turn.changed_from} to {language.current}. "

@@ -39,6 +39,7 @@ class AgentConversation:
     timeout_seconds: float = 8.0
     store_transcript: bool = True
     classify: Classifier | None = None
+    language_follows_model: bool = False
     transport_name: str = "FAKE"
 
     def _turn(self, utterance: str | None, speech: SpeechLanguage | None) -> TurnResult:
@@ -56,6 +57,7 @@ class AgentConversation:
                 store_transcript=self.store_transcript,
                 speech=speech,
                 classify=self.classify,
+                language_follows_model=self.language_follows_model,
             )
 
     @staticmethod

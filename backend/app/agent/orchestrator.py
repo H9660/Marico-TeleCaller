@@ -14,6 +14,7 @@ If the model fails or runs out of time, the retailer hears a controlled fallback
 """
 
 import json
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -409,6 +410,8 @@ def _base_messages(
     opening: bool,
     spoken: LanguageView,
     language_turn: LanguageTurn | None,
+    *,
+    follows_model: bool = False,
 ) -> list[Message]:
     context = retailers.get_retailer_context(session, conv.retailer_id, clock)
     draft = orders.get_draft(session, conv.draft_id) if conv.draft_id else None
@@ -429,7 +432,9 @@ def _base_messages(
                 tracker.state, abuse_stopped=conv.abuse_escalated, identity=conv.identity
             ),
         ),
-        Message("system", language_instructions(spoken, language_turn)),
+        Message(
+            "system", language_instructions(spoken, language_turn, follows_model=follows_model)
+        ),
         Message(
             "system",
             context_block(
@@ -573,6 +578,18 @@ def _ask_once(llm: LLM, messages: list[Message], timeout: float) -> LLMStep:
         raise LLMTimeout("the model did not answer in time") from None
 
 
+# The reply's language, as the model marks it when the language follows the model.
+_LANGUAGE_MARK = re.compile(r"\[\s*lang(?:uage)?\s*[:=]\s*([A-Za-z]+)\s*\]\s*", re.IGNORECASE)
+
+
+def split_language_mark(text: str) -> tuple[str | None, str]:
+    """The language named by the reply's first marker (None if there is none) and the reply
+    with every marker removed: a marker is never spoken or stored."""
+    found = _LANGUAGE_MARK.search(text)
+    language = found.group(1).capitalize() if found else None
+    return language, _LANGUAGE_MARK.sub("", text).strip()
+
+
 def _ask_model(llm: LLM, messages: list[Message], timeout: float) -> LLMStep:
     """One model step. A transient provider failure (rate limit, server error) is retried
     once (M12); a timeout is not, because a second wait would leave the retailer in silence."""
@@ -598,6 +615,7 @@ def run_turn(
     store_transcript: bool = True,
     speech: SpeechLanguage | None = None,
     classify: Classifier | None = None,
+    language_follows_model: bool = False,
 ) -> TurnResult:
     """One turn. `utterance=None` is the opening turn, when the call has just connected.
 
@@ -648,7 +666,16 @@ def run_turn(
             _record_sentiment(session, clock, session_id, turn_no, change, _phase(phase_draft))
         # The language is decided before the model speaks; the model only follows it.
         language_turn = language.observe_turn(
-            session, clock, session_id, turn_no, utterance, speech=speech, classify=classify
+            session,
+            clock,
+            session_id,
+            turn_no,
+            utterance,
+            speech=speech,
+            # The agent model already judges the language of every turn when it follows the
+            # model: a second model call to classify the turn would only add cost and delay.
+            classify=None if language_follows_model else classify,
+            implicit=not language_follows_model,
         )
         spoken = language_turn.language
     else:
@@ -669,7 +696,14 @@ def run_turn(
     _apply_effects(session, clock, conv, tracker, counters, notes, offers_on_table=offers_on_table)
 
     messages = _base_messages(
-        session, clock, conv, tracker, utterance is None, spoken, language_turn
+        session,
+        clock,
+        conv,
+        tracker,
+        utterance is None,
+        spoken,
+        language_turn,
+        follows_model=language_follows_model,
     )
     last_policy = state_instructions(
         tracker.state, abuse_stopped=conv.abuse_escalated, identity=conv.identity
@@ -738,6 +772,12 @@ def run_turn(
         reply_text = None
     if ctx.language_switched:  # the retailer asked for a language the word lists missed
         spoken = language.get_language(session, session_id)
+    if reply_text is not None:
+        marked, reply_text = split_language_mark(reply_text)
+        if language_follows_model and marked is not None and utterance is not None:
+            spoken = language.follow_reply(session, clock, session_id, turn_no, marked).language
+        if not reply_text:
+            reply_text = None
     if reply_text is None:
         fallback = True
         reply_text = FALLBACK_REPLIES.get(spoken.current, FALLBACK_REPLY)
