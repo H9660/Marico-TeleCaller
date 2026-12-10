@@ -1,6 +1,7 @@
 // Builds the two M15 decks: the 5-slide solution presentation and the 3-slide scalability approach.
 // Figures come from docs/deliverables (B, D) and docs/implementation/m11-latency-baseline.md.
 const pptxgen = require("pptxgenjs");
+const fs = require("fs");
 const path = require("path");
 const { applyTheme } = require(process.env.APPLY_THEME);
 
@@ -30,6 +31,15 @@ function newDeck(title) {
     objects: [
       { placeholder: { options: { name: "title", type: "title", x: 0.7, y: 1.35, w: 11.9, h: 1.7, fontSize: 40, bold: true, color: C.background1, valign: "bottom", align: "left", fontFace: THEME.headFontFace }, text: "" } },
       { placeholder: { options: { name: "body", type: "body", x: 0.7, y: 3.15, w: 11.0, h: 0.8, fontSize: 18, color: C.accent5, valign: "top" }, text: "" } },
+    ],
+  });
+  // The title slide with the demo video beside the title.
+  pres.defineSlideMaster({
+    title: "DARK_TITLE_MEDIA",
+    background: { color: C.text1 },
+    objects: [
+      { placeholder: { options: { name: "title", type: "title", x: 0.7, y: 0.75, w: 6.2, h: 2.3, fontSize: 36, bold: true, color: C.background1, valign: "bottom", align: "left", fontFace: THEME.headFontFace }, text: "" } },
+      { placeholder: { options: { name: "body", type: "body", x: 0.7, y: 3.15, w: 6.2, h: 0.8, fontSize: 18, color: C.accent5, valign: "top" }, text: "" } },
     ],
   });
   pres.defineSlideMaster({
@@ -76,9 +86,19 @@ async function solutionDeck() {
   pres.addSection({ title: "Solution" });
 
   // 1. Title and headline results
-  let s = pres.addSlide({ masterName: "DARK_TITLE", sectionTitle: "Solution" });
+  let s = pres.addSlide({ masterName: "DARK_TITLE_MEDIA", sectionTitle: "Solution" });
   s.addText("An AI sales representative that calls, recommends and takes the order", { placeholder: "title" });
   s.addText("Marico General Trade telecalling agent · working prototype", { placeholder: "body" });
+  // The demo video (960 x 540, 11 min 51 s), with the call workspace as its cover. A PDF
+  // cannot play it, so the caption names the file.
+  const cover = fs.readFileSync(path.join(__dirname, "..", "..", "images", "call-workspace.png"));
+  s.addMedia({
+    objectName: "Demo video", type: "video", path: path.join(__dirname, "demo.mp4"),
+    x: 7.3, y: 0.75, w: 5.33, h: 3.0, cover: "data:image/png;base64," + cover.toString("base64"),
+  });
+  s.addText("Demo video · 11 min 51 s · demo.mp4", {
+    objectName: "Demo caption", x: 7.3, y: 3.85, w: 5.33, h: 0.35, fontSize: 12, color: C.accent5, isTextBox: true, margin: 0,
+  });
   const stats = [
     ["9", "voice orders, in Hindi, English, Gujarati and Bengali"],
     ["10", "Indian languages; the call switches on the same reply"],
