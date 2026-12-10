@@ -89,14 +89,18 @@ async function solutionDeck() {
   let s = pres.addSlide({ masterName: "DARK_TITLE_MEDIA", sectionTitle: "Solution" });
   s.addText("An AI sales representative that calls, recommends and takes the order", { placeholder: "title" });
   s.addText("Marico General Trade telecalling agent · working prototype", { placeholder: "body" });
-  // The demo video (960 x 540, 11 min 51 s), with the call workspace as its cover. A PDF
+  // The demo video (960 x 540, 8 min 20 s), with the call workspace as its cover. A PDF
   // cannot play it, so the caption names the file.
   const cover = fs.readFileSync(path.join(__dirname, "..", "..", "images", "call-workspace.png"));
-  s.addMedia({
-    objectName: "Demo video", type: "video", path: path.join(__dirname, "demo.mp4"),
-    x: 7.3, y: 0.75, w: 5.33, h: 3.0, cover: "data:image/png;base64," + cover.toString("base64"),
-  });
-  s.addText("Demo video · 11 min 51 s · demo.mp4", {
+  const frame = { objectName: "Demo video", x: 7.3, y: 0.75, w: 5.33, h: 3.0 };
+  const coverData = "data:image/png;base64," + cover.toString("base64");
+  if (process.env.FOR_PDF) {
+    // LibreOffice would put the whole video inside the PDF: the PDF gets the cover only.
+    s.addImage({ ...frame, data: "image/png;base64," + cover.toString("base64") });
+  } else {
+    s.addMedia({ ...frame, type: "video", path: path.join(__dirname, "demo.mp4"), cover: coverData });
+  }
+  s.addText("Demo video · 8 min 20 s · demo.mp4", {
     objectName: "Demo caption", x: 7.3, y: 3.85, w: 5.33, h: 0.35, fontSize: 12, color: C.accent5, isTextBox: true, margin: 0,
   });
   const stats = [
