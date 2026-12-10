@@ -13,6 +13,14 @@ interprets and talks (ADR-001).
 - Delivery plan and status: [`docs/implementation/implementation-plan.md`](docs/implementation/implementation-plan.md)
 - Synthetic data (ground truth): [`docs/Marico_Synthetic_Data.xlsx`](docs/Marico_Synthetic_Data.xlsx)
 
+## Demo video
+
+An 8-minute walkthrough of the agent taking orders on live voice calls
+([`docs/deliverables/slides/demo.mp4`](docs/deliverables/slides/demo.mp4), 30 MB). Click the
+picture to open it.
+
+[![Demo video: the call workspace during a live voice call](docs/images/call-workspace.png)](docs/deliverables/slides/demo.mp4)
+
 ## Screenshots
 
 All data is synthetic (the challenge workbook).
