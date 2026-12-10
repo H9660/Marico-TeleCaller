@@ -74,6 +74,11 @@ function arrow(slide, C, name, x, y, w, h, both, reverse) {
   slide.addShape("line", { objectName: name, x, y, w, h, line: { color: C.accent4, width: 1.75, ...heads } });
 }
 
+// A small label above a content slide's title, naming what the brief asks for.
+function kicker(slide, C, text) {
+  slide.addText(text, { objectName: "Section label", x: 0.7, y: 0.18, w: 8.0, h: 0.3, fontSize: 12, bold: true, color: C.accent1, charSpacing: 2, isTextBox: true, margin: 0 });
+}
+
 function stat(slide, C, name, x, y, w, value, label, valueColor, labelColor) {
   slide.addText(value, { objectName: name + " value", x, y, w, h: 0.8, fontSize: 40, bold: true, color: valueColor, fontFace: THEME.headFontFace, isTextBox: true, margin: 0 });
   slide.addText(label, { objectName: name + " label", x, y: y + 0.8, w, h: 0.7, fontSize: 14, color: labelColor, valign: "top", isTextBox: true, margin: 0 });
@@ -107,6 +112,7 @@ async function solutionDeck() {
   // 2. Architecture
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Solution" });
   s.addText("One voice gateway, one backend that owns every decision", { placeholder: "title" });
+  kicker(s, C, "SOLUTION ARCHITECTURE");
   const row = 1.8, h = 1.15, w = 2.1, xs = [0.6, 3.15, 5.7, 8.25, 10.8];
   const top = [
     ["Retailer", "phone (Twilio / Exotel) or browser (WebRTC)"],
@@ -133,6 +139,7 @@ async function solutionDeck() {
   // 3. Stack
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Solution" });
   s.addText("A stack chosen for Indian languages, control and cost", { placeholder: "title" });
+  kicker(s, C, "TECHNOLOGY STACK");
   const head = (t) => ({ text: t, options: { bold: true, color: C.background1, fill: { color: C.accent1 } } });
   const rows = [
     [head("Layer"), head("Choice"), head("Why")],
@@ -142,18 +149,22 @@ async function solutionDeck() {
     ["Language model", "Claude Haiku 5.5 with prompt caching", "Tool use; 75% cheaper with caching; provider switch"],
     ["Conversation logic", "Orchestrator, 20 tools, guardrails, sentiment tracker", "Business rules enforced in code, not prompts"],
     ["Recommendations", "Deterministic rules over history and live stock", "Explainable, testable, never out of stock"],
-    ["Data and integration", "PostgreSQL; idempotent order record to the OMS adapter", "Each order placed once, even on retries"],
+    ["Application", "Python 3.12, FastAPI; one modular monolith", "One deployable; each module owns its tables"],
+    ["Data and integration", "PostgreSQL 16, SQLAlchemy, Alembic; OMS adapter", "Each order placed once, even on retries"],
+    ["Operator screens", "Browser pages: call workspace, orders, reports", "Every call, order and trace visible live"],
+    ["Delivery", "Docker Compose; GitHub Actions CI (995 tests, lint, build)", "Every change tested before it merges"],
   ];
   s.addTable(rows, {
     objectName: "Stack table", x: 0.6, y: 1.5, w: 12.1, colW: [2.4, 5.2, 4.5],
-    fontSize: 14, color: C.text1, fontFace: THEME.bodyFontFace, valign: "middle",
-    border: { type: "solid", pt: 0.75, color: HEX.lt2 }, rowH: 0.62,
+    fontSize: 13, color: C.text1, fontFace: THEME.bodyFontFace, valign: "middle",
+    border: { type: "solid", pt: 0.75, color: HEX.lt2 }, rowH: 0.47,
   });
   s.addNotes("Details and alternatives: docs/deliverables/B-architecture-and-scale.md section 1; ADR-017 (transport), ADR-019 (model switch), ADR-020 (Sarvam), ADR-006 (recommendations), ADR-005 and ADR-016 (orders). TTS first audio p50 127 ms (m11-latency-baseline.md). Caching -75% (docs/integrations/aicredits.md).");
 
   // 4. Integrations
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Solution" });
   s.addText("Four integrations, each behind an adapter that can be swapped", { placeholder: "title" });
+  kicker(s, C, "KEY INTEGRATIONS");
   const cards = [
     ["Distributor order system", "A structured order record (items, billing price, confirmation, call). Every submission carries an idempotency key, so a retry never places it twice. Mock until the real schema is shared."],
     ["Inventory and catalogue", "Workbook loaded into PostgreSQL. The retailer's own distributor stock is checked before every suggestion and every read-back."],
@@ -173,6 +184,7 @@ async function solutionDeck() {
   // 5. Trust: guardrails, reliability, measurement
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Solution" });
   s.addText("Built to be trusted with real orders, at a fraction of the cost", { placeholder: "title" });
+  kicker(s, C, "RELIABILITY AND COST");
   const kpis = [
     ["2.84 s", "median reply after the retailer stops speaking (target 2.5 s; the model is 88% of it)"],
     ["0.4 s", "to stop speaking when the retailer interrupts"],
@@ -254,28 +266,29 @@ async function scaleDeck() {
   facts.forEach(([v, l], i) => stat(s, C, `Capacity fact ${i + 1}`, 8.4, 1.45 + i * 1.32, 4.3, v, l, i === 3 ? C.accent2 : C.accent1, C.accent4));
   s.addNotes("Arithmetic in docs/deliverables/B-architecture-and-scale.md section 4. Assumptions: 8-hour window, 60% answer rate, 1.5 peak factor. Measured: call length (19 voice calls), 8.5 turns per order call, about 2.2 model steps per turn. The target can mean attempts or connected calls (decision D-14), so both are shown. Daily cost: 5 lakh attempts at a 60% answer rate is 3 lakh connected calls x Rs 5.2 = Rs 15.6 lakh; 5 lakh connected calls x Rs 5.2 = Rs 26 lakh. Orders: 30% of 3-5 lakh connected calls (assumed conversion). Rs 5.2 is the cost of an order call (2.75 min), so it is an upper bound for shorter calls.");
 
-  // 2. Phases
+  // 2. Step-by-step plan
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Scalability" });
-  s.addText("Scale in three steps, measuring before expanding", { placeholder: "title" });
-  const phases = [
-    ["Pilot", "1 region · 1-2 languages · 1,000-5,000 retailers a day", ["Real distributor OMS and live inventory", "Carrier telephony, consented numbers", "Matched control group of human telecallers"], "Go on when conversion and order value match human telecallers"],
-    ["Multi-region", "5-6 languages · about 50,000 a day", ["Distributor order and stock feeds, region by region", "Horizontal voice gateways, managed queue", "Enterprise speech and model limits", "Replies under 2.5 s"], "Go on when each new language holds the pilot's results"],
-    ["National", "All languages · 5 lakh a day", ["Every distributor's feeds connected", "Capacity planned per language and region", "Second speech provider for resilience", "Recommendations tuned on measured acceptance"], "Keep checking: a sample of calls reviewed weekly; alerts on conversion and complaints"],
+  s.addText("Five steps from one distributor to 5 lakh retailers a day", { placeholder: "title" });
+  const th = (t) => ({ text: t, options: { bold: true, color: C.background1, fill: { color: C.accent1 } } });
+  const step = (n) => ({ text: n, options: { bold: true, color: C.accent1 } });
+  const gate = (t) => ({ text: t, options: { color: C.accent2, bold: true } });
+  const plan = [
+    [th("Step"), th("When"), th("Scale"), th("What gets built or connected"), th("Move on when")],
+    [step("1. Ready"), "Weeks 1-4", "Test calls only", "One distributor's order system and stock feed; carrier numbers with consent; DND check; enterprise speech and model trials", gate("Test orders are accepted by the real order system")],
+    [step("2. Shadow"), "Weeks 5-6", "Human calls", "The agent listens to telecallers' calls and proposes the order without speaking", gate("Its proposed orders match what the human captured")],
+    [step("3. Pilot"), "Weeks 7-14", "1 region, 1-2 languages, 1,000 to 5,000 a day", "Live calls against a matched group of human telecallers; supervisors watch the Reports page", gate("Conversion and order value match the human group; complaints no higher")],
+    [step("4. Expand"), "Months 4-6", "5-6 languages, about 50,000 a day", "Distributor feeds region by region; horizontal voice gateways; managed queue by region and language; replies under 2.5 s", gate("Each new language and region holds the pilot's results")],
+    [step("5. National"), "Months 7-12", "All languages, 5 lakh a day", "Every distributor connected; speech capacity planned per language and calling window; a second speech provider", gate("Ongoing: weekly review of sampled calls; alerts on conversion and complaints")],
   ];
-  phases.forEach(([t, scope, items, gate], i) => {
-    const px = 0.6 + i * 4.1;
-    s.addShape("ellipse", { objectName: `Phase badge ${i + 1}`, x: px, y: 1.6, w: 0.7, h: 0.7, fill: { color: i === 2 ? C.accent2 : C.accent1 }, line: { color: i === 2 ? C.accent2 : C.accent1 } });
-    s.addText(String(i + 1), { objectName: `Phase number ${i + 1}`, x: px, y: 1.6, w: 0.7, h: 0.7, fontSize: 20, bold: true, color: C.background1, align: "center", valign: "middle", isTextBox: true, margin: 0 });
-    if (i < 2) arrow(s, C, `Phase arrow ${i + 1}`, px + 0.9, 1.95, 3.0, 0);
-    s.addShape("roundRect", { objectName: `Phase card ${i + 1}`, x: px, y: 2.55, w: 3.85, h: 4.05, rectRadius: 0.12, fill: { color: C.background2 }, line: { color: C.background2 } });
-    s.addText(t, { objectName: `Phase title ${i + 1}`, x: px + 0.25, y: 2.75, w: 3.4, h: 0.5, fontSize: 22, bold: true, color: C.text1, fontFace: THEME.headFontFace, isTextBox: true, margin: 0 });
-    s.addText(scope, { objectName: `Phase scope ${i + 1}`, x: px + 0.25, y: 3.3, w: 3.4, h: 0.75, fontSize: 14, italic: true, color: C.accent1, valign: "top", isTextBox: true, margin: 0 });
-    s.addText(items.map((it, j) => ({ text: it, options: { bullet: true, breakLine: j < items.length - 1 } })), {
-      objectName: `Phase items ${i + 1}`, x: px + 0.25, y: 3.95, w: 3.4, h: 1.75, fontSize: 14, color: C.text1, valign: "top", paraSpaceAfter: 6, isTextBox: true, margin: 0,
-    });
-    s.addText(gate, { objectName: `Phase gate ${i + 1}`, x: px + 0.25, y: 5.95, w: 3.4, h: 0.6, fontSize: 13, bold: true, color: C.accent2, valign: "top", isTextBox: true, margin: 0 });
+  s.addTable(plan, {
+    objectName: "Scale plan", x: 0.6, y: 1.45, w: 12.1, colW: [1.35, 1.25, 2.3, 4.2, 3.0],
+    fontSize: 12, color: C.text1, fontFace: THEME.bodyFontFace, valign: "middle",
+    border: { type: "solid", pt: 0.75, color: HEX.lt2 }, rowH: [0.42, 0.88, 0.88, 0.88, 0.88, 0.88],
   });
-  s.addNotes("Roadmap: docs/deliverables/B-architecture-and-scale.md section 5 and E-future-roadmap.md. Each phase expands only when conversion, order value and complaint rates match or beat the human control group.");
+  s.addText("Timings are indicative, except the 6-8 week pilot. Each step starts only when the one before has met its condition.", {
+    objectName: "Plan note", x: 0.6, y: 6.45, w: 12.1, h: 0.3, fontSize: 12, italic: true, color: C.accent4, isTextBox: true, margin: 0,
+  });
+  s.addNotes("Plan: docs/deliverables/E-future-roadmap.md section 6 (shadow, a 6-8 week pilot with a matched control group, expansion when results hold) and B-architecture-and-scale.md section 5 (scale at each phase). Week and month figures other than the pilot are indicative assumptions, not commitments. Gates compare against the human control group rather than fixed thresholds, because Marico's current conversion and order value are not known to us.");
 
   // 3. Languages, geographies and cost
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Scalability" });
