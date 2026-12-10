@@ -23,7 +23,7 @@ function newDeck(title) {
   pres.layout = "LAYOUT_WIDE"; // 13.333 x 7.5
   pres.theme = { headFontFace: THEME.headFontFace, bodyFontFace: THEME.bodyFontFace };
   pres.title = title;
-  pres.author = "GT Telecalling Agent prototype";
+  pres.author = "Hussain Lohawala";
   const C = pres.SchemeColor;
   pres.defineSlideMaster({
     title: "DARK_TITLE",
@@ -88,18 +88,10 @@ async function solutionDeck() {
   // 1. Title and headline results
   let s = pres.addSlide({ masterName: "DARK_TITLE_MEDIA", sectionTitle: "Solution" });
   s.addText("An AI sales representative that calls, recommends and takes the order", { placeholder: "title" });
-  s.addText("Marico General Trade telecalling agent · working prototype", { placeholder: "body" });
-  // The demo video (960 x 540, 8 min 20 s), with the call workspace as its cover. A PDF
-  // cannot play it, so the caption names the file.
-  const cover = fs.readFileSync(path.join(__dirname, "..", "..", "images", "call-workspace.png"));
-  const frame = { objectName: "Demo video", x: 7.3, y: 0.75, w: 5.33, h: 3.0 };
-  const coverData = "data:image/png;base64," + cover.toString("base64");
-  if (process.env.FOR_PDF) {
-    // LibreOffice would put the whole video inside the PDF: the PDF gets the cover only.
-    s.addImage({ ...frame, data: "image/png;base64," + cover.toString("base64") });
-  } else {
-    s.addMedia({ ...frame, type: "video", path: path.join(__dirname, "demo.mp4"), cover: coverData });
-  }
+  s.addText([
+    { text: "Marico General Trade telecalling agent · working prototype", options: { breakLine: true } },
+    { text: "Hussain Lohawala · Roll no. 2025201052", options: { bold: true, color: C.background1 } },
+  ], { placeholder: "body" });
   s.addText("Demo video · 8 min 20 s · demo.mp4", {
     objectName: "Demo caption", x: 7.3, y: 3.85, w: 5.33, h: 0.35, fontSize: 12, color: C.accent5, isTextBox: true, margin: 0,
   });
@@ -180,13 +172,14 @@ async function solutionDeck() {
 
   // 5. Trust: guardrails, reliability, measurement
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Solution" });
-  s.addText("Built to be trusted with real orders", { placeholder: "title" });
+  s.addText("Built to be trusted with real orders, at a fraction of the cost", { placeholder: "title" });
   const kpis = [
     ["2.84 s", "median reply after the retailer stops speaking (target 2.5 s; the model is 88% of it)"],
     ["0.4 s", "to stop speaking when the retailer interrupts"],
     ["-75%", "model cost per conversation with prompt caching"],
+    ["Rs 17", "an order, against an estimated Rs 47-76 for a human telecaller"],
   ];
-  kpis.forEach(([v, l], i) => stat(s, C, `Measure ${i + 1}`, 0.6, 1.55 + i * 1.75, 4.2, v, l, C.accent1, C.accent4));
+  kpis.forEach(([v, l], i) => stat(s, C, `Measure ${i + 1}`, 0.6, 1.45 + i * 1.32, 4.2, v, l, i === 3 ? C.accent2 : C.accent1, C.accent4));
   const rules = [
     "An order is placed only after a full read-back and a clear, calm yes to that exact version",
     "Each order is submitted exactly once, even if the call drops or the order system times out",
@@ -198,7 +191,25 @@ async function solutionDeck() {
   s.addText(rules.map((r, i) => ({ text: r, options: { bullet: true, breakLine: i < rules.length - 1 } })), {
     objectName: "Guarantees", x: 5.65, y: 1.9, w: 6.8, h: 4.5, fontSize: 19, color: C.text1, valign: "middle", paraSpaceAfter: 16, isTextBox: true, margin: 0,
   });
-  s.addNotes("Latency: docs/implementation/m11-latency-baseline.md (183 voice turns). Barge-in: gateway stop 0-1 ms plus Sarvam speech-start detection p50 ~0.4 s (spike S2). Caching: docs/integrations/aicredits.md. Guarantees: ADR-004, ADR-005, ADR-013, ADR-018, plan M12, M14.");
+  s.addNotes("Latency: docs/implementation/m11-latency-baseline.md (183 voice turns). Barge-in: gateway stop 0-1 ms plus Sarvam speech-start detection p50 ~0.4 s (spike S2). Caching: docs/integrations/aicredits.md. Guarantees: ADR-004, ADR-005, ADR-013, ADR-018, plan M12, M14. Rs 17 an order: Rs 5.2 a connected order call at an assumed 30% conversion (B section 4, D section 6). Human comparison (estimate): a telecaller completes about 80 conversations a day (D section 2, assumption) at an assumed fully loaded cost of Rs 25,000-40,000 a month (salary, seat, supervision, phone line; replace with Marico's figure), so Rs 1,140-1,820 a day, Rs 14-23 a connected call and Rs 47-76 an order at the same 30% conversion. The agent stays cheaper per order while at least 7-11% of connected calls end in an order. Rs 5.2 a call leaves out fixed costs (servers, the team, call review, compliance) and ringing time on unanswered calls.");
+
+  // 6. Application demo: the video on its own slide, as the owner placed it (2026-12-10).
+  // The demo video (960 x 540, 8 min 20 s), with the call workspace as its cover. A PDF
+  // cannot play it, so the PDF gets the cover image only.
+  s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Solution" });
+  s.addText("APPLICATION DEMO", {
+    objectName: "Title", x: 0.6, y: 0.2, w: 12.1, h: 0.7, fontSize: 30, bold: true, color: C.text1,
+    fontFace: THEME.headFontFace, align: "center", valign: "middle", isTextBox: true, margin: 0,
+  });
+  const cover = fs.readFileSync(path.join(__dirname, "..", "..", "images", "call-workspace.png"));
+  const frame = { objectName: "Demo video", x: 1.534, y: 0.969, w: 10.506, h: 5.914 };
+  if (process.env.FOR_PDF) {
+    // LibreOffice would put the whole video inside the PDF.
+    s.addImage({ ...frame, data: "image/png;base64," + cover.toString("base64") });
+  } else {
+    s.addMedia({ ...frame, type: "video", path: path.join(__dirname, "demo.mp4"), cover: "data:image/png;base64," + cover.toString("base64") });
+  }
+  s.addNotes("The demo recording: docs/deliverables/slides/demo.mp4.");
 
   const file = path.join(OUT, "solution-presentation.pptx");
   await pres.writeFile({ fileName: file });
@@ -215,6 +226,9 @@ async function scaleDeck() {
   // 1. Capacity math
   let s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Scalability" });
   s.addText("5 lakh outlets a day is 1,400 to 3,500 live conversations", { placeholder: "title" });
+  s.addText("Scalability approach · Hussain Lohawala · Roll no. 2025201052", {
+    objectName: "Byline", x: 0.7, y: 1.12, w: 7.2, h: 0.3, fontSize: 14, color: C.accent4, isTextBox: true, margin: 0,
+  });
   s.addChart(
     pres.charts.BAR,
     [
@@ -235,19 +249,20 @@ async function scaleDeck() {
     ["17.4", "call attempts a second over an 8-hour window"],
     ["134 s", "median connected call, measured on live voice calls"],
     ["195-325", "model requests a second at that load"],
+    ["Rs 15.6-26 lakh", "a day at full scale, for 90,000-1.5 lakh orders at 30% conversion"],
   ];
-  facts.forEach(([v, l], i) => stat(s, C, `Capacity fact ${i + 1}`, 8.4, 1.55 + i * 1.75, 4.3, v, l, C.accent1, C.accent4));
-  s.addNotes("Arithmetic in docs/deliverables/B-architecture-and-scale.md section 4. Assumptions: 8-hour window, 60% answer rate, 1.5 peak factor. Measured: call length (19 voice calls), 8.5 turns per order call, about 2.2 model steps per turn. The target can mean attempts or connected calls (decision D-14), so both are shown.");
+  facts.forEach(([v, l], i) => stat(s, C, `Capacity fact ${i + 1}`, 8.4, 1.45 + i * 1.32, 4.3, v, l, i === 3 ? C.accent2 : C.accent1, C.accent4));
+  s.addNotes("Arithmetic in docs/deliverables/B-architecture-and-scale.md section 4. Assumptions: 8-hour window, 60% answer rate, 1.5 peak factor. Measured: call length (19 voice calls), 8.5 turns per order call, about 2.2 model steps per turn. The target can mean attempts or connected calls (decision D-14), so both are shown. Daily cost: 5 lakh attempts at a 60% answer rate is 3 lakh connected calls x Rs 5.2 = Rs 15.6 lakh; 5 lakh connected calls x Rs 5.2 = Rs 26 lakh. Orders: 30% of 3-5 lakh connected calls (assumed conversion). Rs 5.2 is the cost of an order call (2.75 min), so it is an upper bound for shorter calls.");
 
   // 2. Phases
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Scalability" });
   s.addText("Scale in three steps, measuring before expanding", { placeholder: "title" });
   const phases = [
-    ["Pilot", "1 region · 1-2 languages · 1,000-5,000 retailers a day", ["Real distributor OMS and live inventory", "Carrier telephony, consented numbers", "Matched control group of human telecallers"]],
-    ["Multi-region", "5-6 languages · about 50,000 a day", ["Horizontal voice gateways, managed queue", "Enterprise speech and model limits", "Reply under 2.5 s: acknowledge while tools run"]],
-    ["National", "All languages · 5 lakh a day", ["Capacity planned per language and region", "Second speech provider for resilience", "Recommendations tuned on measured acceptance"]],
+    ["Pilot", "1 region · 1-2 languages · 1,000-5,000 retailers a day", ["Real distributor OMS and live inventory", "Carrier telephony, consented numbers", "Matched control group of human telecallers"], "Go on when conversion and order value match human telecallers"],
+    ["Multi-region", "5-6 languages · about 50,000 a day", ["Distributor order and stock feeds, region by region", "Horizontal voice gateways, managed queue", "Enterprise speech and model limits", "Replies under 2.5 s"], "Go on when each new language holds the pilot's results"],
+    ["National", "All languages · 5 lakh a day", ["Every distributor's feeds connected", "Capacity planned per language and region", "Second speech provider for resilience", "Recommendations tuned on measured acceptance"], "Keep checking: a sample of calls reviewed weekly; alerts on conversion and complaints"],
   ];
-  phases.forEach(([t, scope, items], i) => {
+  phases.forEach(([t, scope, items, gate], i) => {
     const px = 0.6 + i * 4.1;
     s.addShape("ellipse", { objectName: `Phase badge ${i + 1}`, x: px, y: 1.6, w: 0.7, h: 0.7, fill: { color: i === 2 ? C.accent2 : C.accent1 }, line: { color: i === 2 ? C.accent2 : C.accent1 } });
     s.addText(String(i + 1), { objectName: `Phase number ${i + 1}`, x: px, y: 1.6, w: 0.7, h: 0.7, fontSize: 20, bold: true, color: C.background1, align: "center", valign: "middle", isTextBox: true, margin: 0 });
@@ -256,25 +271,27 @@ async function scaleDeck() {
     s.addText(t, { objectName: `Phase title ${i + 1}`, x: px + 0.25, y: 2.75, w: 3.4, h: 0.5, fontSize: 22, bold: true, color: C.text1, fontFace: THEME.headFontFace, isTextBox: true, margin: 0 });
     s.addText(scope, { objectName: `Phase scope ${i + 1}`, x: px + 0.25, y: 3.3, w: 3.4, h: 0.75, fontSize: 14, italic: true, color: C.accent1, valign: "top", isTextBox: true, margin: 0 });
     s.addText(items.map((it, j) => ({ text: it, options: { bullet: true, breakLine: j < items.length - 1 } })), {
-      objectName: `Phase items ${i + 1}`, x: px + 0.25, y: 4.15, w: 3.4, h: 2.4, fontSize: 16, color: C.text1, valign: "top", paraSpaceAfter: 10, isTextBox: true, margin: 0,
+      objectName: `Phase items ${i + 1}`, x: px + 0.25, y: 3.95, w: 3.4, h: 1.75, fontSize: 14, color: C.text1, valign: "top", paraSpaceAfter: 6, isTextBox: true, margin: 0,
     });
+    s.addText(gate, { objectName: `Phase gate ${i + 1}`, x: px + 0.25, y: 5.95, w: 3.4, h: 0.6, fontSize: 13, bold: true, color: C.accent2, valign: "top", isTextBox: true, margin: 0 });
   });
   s.addNotes("Roadmap: docs/deliverables/B-architecture-and-scale.md section 5 and E-future-roadmap.md. Each phase expands only when conversion, order value and complaint rates match or beat the human control group.");
 
   // 3. Languages, geographies and cost
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Scalability" });
-  s.addText("Languages and regions are configuration; cost is per minute", { placeholder: "title" });
+  s.addText("Languages and regions are configuration; capacity is the risk", { placeholder: "title" });
   const points = [
     ["Languages", "One pipeline serves all ten. Each sentence's language is detected and the reply switches on the same turn, with no extra model call."],
-    ["Regions", "Calling windows, distributors and stock are modelled per retailer, so a region is data and a telephony route."],
-    ["Capacity", "Speech streams are the first limit: schedule each language's capacity with its calling windows."],
+    ["Regions", "Calling windows, distributors and stock are modelled per retailer: a new region is data, a telephony route and its distributors' feeds."],
+    ["Main risk: vendor capacity", "Thousands of live speech streams and 195-325 model requests a second need enterprise limits, not yet confirmed. A second speech provider covers outages."],
+    ["Compliance", "The do-not-call flag already stops a call. At scale, the DND registry, consent, recording and carrier rules join that check."],
   ];
   points.forEach(([t, body], i) => {
-    const py = 1.55 + i * 1.75;
+    const py = 1.45 + i * 1.32;
     s.addShape("ellipse", { objectName: `Point badge ${i + 1}`, x: 0.6, y: py, w: 0.6, h: 0.6, fill: { color: C.accent1 }, line: { color: C.accent1 } });
     s.addText(String(i + 1), { objectName: `Point number ${i + 1}`, x: 0.6, y: py, w: 0.6, h: 0.6, fontSize: 18, bold: true, color: C.background1, align: "center", valign: "middle", isTextBox: true, margin: 0 });
     s.addText(t, { objectName: `Point title ${i + 1}`, x: 1.4, y: py, w: 5.0, h: 0.5, fontSize: 20, bold: true, color: C.text1, fontFace: THEME.headFontFace, isTextBox: true, margin: 0 });
-    s.addText(body, { objectName: `Point body ${i + 1}`, x: 1.4, y: py + 0.5, w: 5.0, h: 1.0, fontSize: 14, color: C.accent4, valign: "top", isTextBox: true, margin: 0 });
+    s.addText(body, { objectName: `Point body ${i + 1}`, x: 1.4, y: py + 0.45, w: 5.0, h: 0.8, fontSize: 14, color: C.accent4, valign: "top", isTextBox: true, margin: 0 });
   });
   s.addChart(
     pres.charts.BAR,
@@ -288,10 +305,10 @@ async function scaleDeck() {
       valGridLine: { style: "none" }, catGridLine: { style: "none" }, catAxisOrientation: "maxMin",
     }
   );
-  s.addText("About Rs 5.2 a connected call; at 30% conversion, about Rs 17 an order", {
-    objectName: "Cost takeaway", x: 6.9, y: 5.95, w: 5.8, h: 0.75, fontSize: 16, bold: true, color: C.accent2, valign: "top", isTextBox: true, margin: 0,
+  s.addText("About Rs 5.2 a connected call and Rs 17 an order at 30% conversion, against an estimated Rs 47-76 for a human telecaller", {
+    objectName: "Cost takeaway", x: 6.9, y: 5.85, w: 5.8, h: 0.85, fontSize: 16, bold: true, color: C.accent2, valign: "top", isTextBox: true, margin: 0,
   });
-  s.addNotes("Cost per connected order call: speech is vendor price times measured length (2.75 min, 1,125 characters of agent speech); the model figure is measured with caching (about Rs 0.20 at an assumed Rs 85 per dollar, a lower bound); telephony is an assumption of Rs 0.50 a minute pending a carrier quote. Cost per order = cost per call / conversion; 30% conversion is an assumption. Source: docs/deliverables/B-architecture-and-scale.md section 4, D-business-impact.md section 6.");
+  s.addNotes("Cost per connected order call: speech is vendor price times measured length (2.75 min, 1,125 characters of agent speech); the model figure is measured with caching (about Rs 0.20 at an assumed Rs 85 per dollar, a lower bound); telephony is an assumption of Rs 0.50 a minute pending a carrier quote. Cost per order = cost per call / conversion; 30% conversion is an assumption. Source: docs/deliverables/B-architecture-and-scale.md section 4, D-business-impact.md section 6. Human comparison (estimate): a telecaller completes about 80 conversations a day (D section 2, assumption) at an assumed fully loaded cost of Rs 25,000-40,000 a month (salary, seat, supervision, phone line; replace with Marico's figure), so Rs 1,140-1,820 a day, Rs 14-23 a connected call and Rs 47-76 an order at the same 30% conversion. The agent stays cheaper per order while at least 7-11% of connected calls end in an order. Rs 5.2 a call leaves out fixed costs (servers, the team, call review, compliance) and ringing time on unanswered calls.");
 
   const file = path.join(OUT, "scalability-approach.pptx");
   await pres.writeFile({ fileName: file });
