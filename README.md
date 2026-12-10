@@ -30,11 +30,11 @@ interprets and talks (ADR-001).
 | S4 Browser WebRTC spike, Pipecat (contract note, echo/stop spike, measured) | Done; D-16 decided: Pipecat (ADR-017 amendment) |
 | M9 Scenario suite (28 fixtures, tier 1 in CI, tier 2 live + Gemini grader, identity check A-5) | Tier 1 done; tier 2 baseline pending (Gemini top-up) |
 | M10 Language manager (detection, switching, D-8 fallback for Assamese) | Done; CS05 tier 2 pending (Gemini top-up) |
-| M11 Voice gateway, browser WebRTC, demo pages (`feat/m11-voice`) | In progress: built and in CI; owner's Hindi/English voice order and the 30-turn latency report pending |
-| M12 Reliability and failure modes (`feat/m12-reliability`, stacked on M11) | Built: fault-injection suite green; merges after M11 |
+| M11 Voice gateway, browser WebRTC, demo pages | Done: Hindi and English voice orders recorded; latency report in `docs/implementation/m11-latency-baseline.md` |
+| M12 Reliability and failure modes | Done: fault-injection suite green |
 | M13 Phone calls: Twilio for the demo, Exotel kept (`feat/m13-exotel`, stacked on M12) | Paused: built and tested; live Twilio trial calls end before the audio stream opens (see plan) |
-| M14 Reporting and operator console (`feat/m14-reporting`, stacked on M13) | Built: metrics, filters, call trace, /reports page |
-| M15 Submission deliverables (`feat/m15-deliverables`) | Documents B-E, demo script and slides in `docs/deliverables/`; rehearsal pending |
+| M14 Reporting and operator console | Done: metrics, filters, call trace, /reports page |
+| M15 Submission deliverables | Done: documents B-E, demo script and slides in `docs/deliverables/`; all six surprise scenarios rehearsed by voice (f re-run after a fix) |
 
 ## Layout
 
