@@ -12,7 +12,7 @@ from app.agent.models import SentimentEvent, SuggestionLog, ToolCallLog
 from app.agent.orchestrator import FALLBACK_REPLY, MAX_STEPS, open_conversation, run_turn
 from app.agent.tools import tool_specs
 from app.core.errors import AppError
-from app.followups.models import Escalation
+from app.followups.models import Callback, Escalation
 from app.inventory.models import DistributorInventory
 from app.orders.models import Order
 from tests.agent.conftest import reply, tool
@@ -851,3 +851,24 @@ def test_after_end_call_the_model_is_only_told_to_say_goodbye(db_session, clock,
     tool_message = next(m for m in llm.calls[-1][0] if m.role == "tool")
     assert "goodbye" in tool_message.content
     assert "abusive" not in tool_message.content.lower()
+
+
+def test_shaam_ko_7_baje_books_a_callback_from_the_current_time(db_session, clock, adapter, call):
+    """Rehearsal f (2026-12-10): "shaam ko 7 baje" failed twice because the model invented
+    a date. The model now sees the time and window; `after` books a concrete time, and 19:00
+    (the end of R002's 17:00-19:00 window) moves to the next window with a note."""
+    _open(db_session, clock, adapter, call)
+    llm = FakeLLM(
+        [
+            tool("schedule_callback", reason="RETAILER_REQUEST", after="19:00"),
+            reply("Theek hai, kal shaam 5 baje call karenge."),
+        ]
+    )
+    _turn(db_session, clock, adapter, call, llm, "Shaam ko 7 baje call karna")
+    shown = "\n".join(m.content for m in llm.calls[0][0] if m.role == "system")
+    assert "Now: Friday 20 November 2026, 18:00 IST." in shown
+    assert "Calling window: 17:00 to 19:00 IST." in shown
+    log = db_session.scalar(select(ToolCallLog).where(ToolCallLog.tool_name == "schedule_callback"))
+    assert log.result_code == "OK"
+    booked = db_session.scalar(select(Callback).where(Callback.session_id == call))
+    assert booked.requested_at == clock.now().replace(day=21, hour=17, minute=0)

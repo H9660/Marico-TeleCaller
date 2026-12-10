@@ -151,3 +151,15 @@ The AI model sometimes saw its own reply before the retailer's line it was answe
 happened when two lines had the same timestamp, as they do in tests.
 
 **Fix:** within a turn, the retailer's line now always comes before the agent's reply.
+
+### The agent could not book "shaam ko 7 baje"
+
+**Found:** Thu, 10 Dec 2026
+
+In the demo rehearsal, a retailer asked to be called at 7 in the evening and the booking
+failed twice. The agent did not know today's date, so it made one up (in the past, with no
+time zone), and the backend refused it.
+
+**Fix:** the agent is now told the current time and the retailer's calling window, and is
+told to give a same-day time as "19:00". The backend still picks the slot: 7 pm is where
+this retailer's window ends, so the call moves to the next evening and the agent says so.

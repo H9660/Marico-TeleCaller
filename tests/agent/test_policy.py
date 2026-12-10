@@ -57,3 +57,21 @@ def test_an_ended_call_is_told_only_to_say_goodbye_never_a_reason():
     assert "goodbye" in text and "abusive" not in text.lower()
     abusive = state_instructions(SentimentState(), abuse_stopped=True, ended=False)
     assert "abusive" in abusive.lower()
+
+
+def test_the_context_gives_the_current_time_and_calling_window():
+    """Rehearsal f (2026-12-10): without today's date the model invented a past one for a
+    callback. The backend now tells it the time and the window."""
+    from datetime import datetime, time
+    from zoneinfo import ZoneInfo
+
+    now = datetime(2026, 11, 20, 18, 5, tzinfo=ZoneInfo("Asia/Kolkata"))
+    text = context_block(**PROFILE, draft=None, now=now, calling_window=(time(17), time(19)))
+    assert "Now: Friday 20 November 2026, 18:05 IST." in text
+    assert "Calling window: 17:00 to 19:00 IST." in text
+
+
+def test_the_policy_says_how_to_give_a_callback_time():
+    from app.agent.policy import POLICY_PROMPT
+
+    assert "pass after as 24-hour HH:MM" in POLICY_PROMPT

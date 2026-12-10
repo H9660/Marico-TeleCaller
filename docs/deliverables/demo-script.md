@@ -107,4 +107,19 @@ Three are picked at random on the day. Each starts from a fresh call to R002.
 
 | Date | Scenarios (random order) | Mode | Completed without operator help | Notes |
 |---|---|---|---|---|
-| | | | | |
+|10-12-26|a|voice call|yes|I dint order anything. The language was detected and was changed.|
+|10-12-26|f|voice call|Yeah mostly. Just It had some trouble understanding "shaam ko 7 baje". But overall it was good.|No notes|
+|10-12-26|b|voice call|yes|No notes|
+|10-12-26|c|voice call|yes|No notes|
+|10-12-26|d|voice call|yes|It was able to update the stock quantity. Also when I said 5 aur jod do" it added 5.|
+|10-12-26|e|voice call|no|Asks me how many peices are there in one box when I said 10 boxes for parachute oil. I think its okay for now.|
+
+**Findings from the 10 Dec 2026 rehearsal:**
+- **f (callback):** "shaam ko 7 baje" failed twice with `INVALID_CALLBACK_REQUEST`. The
+  agent was never told today's date, so it invented one in the past (`2025-01-01T19:00`)
+  with no time zone. **Fixed:** the agent is now told the current IST time and the
+  retailer's calling window, and the prompt asks for a same-day time as `after` (`19:00`).
+  The backend still decides the slot: 19:00 is the end of R002's 17:00–19:00 window, so the
+  callback moves to the next day's window and the agent says so. To re-run by voice.
+- **e (boxes):** asking how many pieces are in a box is the designed behaviour: a quantity
+  in boxes is never guessed (ADR-007). The order is taken once the retailer answers.

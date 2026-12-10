@@ -880,8 +880,11 @@ both readings of D-14 (attempts and connected calls).
 **Acceptance:**
 - **Met:** documents trace their claims to code, config or measurements.
 - **Met:** slides delivered (5 + 3).
-- **Pending:** the rehearsal of the surprise scenarios by voice, which needs the owner. Record
-  it in the table at the end of `demo-script.md`.
+- **Partly met:** rehearsal by voice on 2026-12-10 (table in `demo-script.md`). a–d completed.
+  e asked how many pieces are in a box, which is the designed clarification (ADR-007).
+  f could not book "shaam ko 7 baje": the agent was not told the date and invented one.
+  Fixed the same day: the context block now carries the current IST time and the calling
+  window, and the prompt asks for a same-day time as `after`. f is to be re-run by voice.
 ---
 
 ## 9. Testing strategy

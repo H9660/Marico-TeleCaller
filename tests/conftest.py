@@ -46,8 +46,23 @@ def run_migrations(engine: Engine) -> None:
 @pytest.fixture(scope="session")
 def test_settings() -> Settings:
     # brain="none": tests never reach a real model, whatever .env says (live tests opt in).
+    # The phone is off too: a developer's .env with real telephony keys must not leak in.
     return Settings(
-        app_env="test", database_url=TEST_DATABASE_URL, log_level="WARNING", brain="none"
+        app_env="test",
+        database_url=TEST_DATABASE_URL,
+        log_level="WARNING",
+        brain="none",
+        twilio_sid=None,
+        twilio_client_secret=None,
+        twilio_auth_token=None,
+        twilio_account_sid=None,
+        twilio_from_number=None,
+        exotel_api_key=None,
+        exotel_api_token=None,
+        exotel_account_sid=None,
+        exotel_caller_id=None,
+        phone_test_numbers={},
+        public_base_url=None,
     )
 
 

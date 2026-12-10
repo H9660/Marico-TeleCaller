@@ -444,6 +444,11 @@ def _base_messages(
                 },
                 suggestion_made=suggestion_made is not None,
                 earlier_actions=_earlier_actions(session, conv),
+                now=clock.now(),
+                calling_window=(
+                    context.preferences.calling_window_start,
+                    context.preferences.calling_window_end,
+                ),
             ),
         ),
     ]

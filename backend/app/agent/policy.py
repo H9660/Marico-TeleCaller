@@ -4,6 +4,8 @@ The prompt states the rules; the backend enforces them (tools.py, guardrails.py)
 here is a substitute for an enforced rule (ADR-001).
 """
 
+from datetime import datetime, time
+
 from app.agent.sentiment import Level, SentimentState
 from app.language.schemas import LanguageTurn, LanguageView
 from app.orders.schemas import DraftView
@@ -74,7 +76,10 @@ Act at once on these requests:
   apologise and record it with escalate_to_human (PREVIOUS_ORDER_COMPLAINT). Then take any
   order they give, or ask whether they need anything today.
 - The retailer asks you to call later: call schedule_callback for the time they give, then
-  end_call with CALLBACK_REQUESTED. Keep the order as it is; do not submit it.
+  end_call with CALLBACK_REQUESTED. Keep the order as it is; do not submit it. For a time
+  today ("shaam ko 7 baje"), pass after as 24-hour HH:MM (19:00). Use at only for another
+  day, as a full date and time with +05:30, worked out from the current time in the
+  context. Tell the retailer the time the tool booked, which may differ from the one asked.
 - The retailer shares market news (competitor schemes, demand, their stock level): record it
   with record_market_insight.
 - The retailer says they need nothing now (for example, their stock is full) or wants to
@@ -171,6 +176,8 @@ def context_block(
     product_names: dict[str, str] | None = None,
     suggestion_made: bool = False,
     earlier_actions: list[str] | None = None,
+    now: datetime | None = None,
+    calling_window: tuple[time, time] | None = None,
 ) -> str:
     """What the backend knows and the model must not have to remember: the model sees only
     the text of earlier turns, not its earlier tool calls."""
@@ -179,6 +186,11 @@ def context_block(
         f"Retailer: {name}, {city}. Outlet: {outlet}. Segment: {segment}. "
         f"Preferred language: {language}."
     ]
+    if now is not None:
+        lines.append(f"Now: {now:%A %d %B %Y, %H:%M} IST.")
+    if calling_window is not None:
+        start, end = calling_window
+        lines.append(f"Calling window: {start:%H:%M} to {end:%H:%M} IST.")
     if draft is None or not draft.lines:
         lines.append("Current order: empty.")
     else:
