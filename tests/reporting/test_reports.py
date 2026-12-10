@@ -14,6 +14,7 @@ from app.orders import service as orders
 from app.orders.adapters import MockOrderAdapter
 from app.reporting import service as reporting
 from app.reporting.schemas import MetricFilters
+from app.voice.models import VoiceTurn
 
 pytestmark = pytest.mark.db
 CAMPAIGN = "CMP_REPORT_TEST"
@@ -272,7 +273,17 @@ def test_without_a_campaign_filter_operator_calls_are_included(db_session, test_
     assert m.attempts >= 5 and m.outcomes.get("NO_ORDER", 0) >= 1
 
 
-def test_cost_is_an_estimate_from_configured_rates(db_session, test_settings, seeded):
+def _ran_over_voice(db, clock, *session_ids):
+    """Voice calls record turn timings (M11); a call without them was a text call."""
+    for sid in session_ids:
+        db.add(
+            VoiceTurn(id=f"VT_{sid}", session_id=sid, transport="BROWSER", created_at=clock.now())
+        )
+    db.flush()
+
+
+def test_cost_is_an_estimate_from_configured_rates(db_session, fixed_clock, test_settings, seeded):
+    _ran_over_voice(db_session, fixed_clock, seeded["s1"], seeded["s2"], seeded["s4"])
     settings = test_settings.model_copy(
         update={"cost_per_call_minute_inr": 2.0, "cost_per_agent_turn_inr": 0.5}
     )
@@ -285,6 +296,51 @@ def test_cost_is_an_estimate_from_configured_rates(db_session, test_settings, se
         Decimal("19.50"),
     )
     assert m.cost.per_order_inr == Decimal("9.75")
+    assert (m.cost.voice.calls, m.cost.text.calls, m.cost.text.total_inr) == (3, 0, Decimal("0.00"))
+
+
+def test_cost_is_split_between_voice_and_text_calls(db_session, fixed_clock, test_settings, seeded):
+    """Text calls have no speech or telephony: only their turns cost, at the text rate."""
+    _ran_over_voice(db_session, fixed_clock, seeded["s1"])  # s2 and s4 were text calls
+    settings = test_settings.model_copy(
+        update={
+            "cost_per_call_minute_inr": 2.0,
+            "cost_per_agent_turn_inr": 0.5,
+            "cost_per_text_turn_inr": 0.1,
+        }
+    )
+    cost = reporting.metrics(db_session, settings, MetricFilters(campaign_id=CAMPAIGN)).cost
+    # voice: s1, 2 minutes x 2.00 + 6 turns x 0.50 = 7.00, one order
+    assert (cost.voice.calls, cost.voice.call_minutes, cost.voice.agent_turns) == (
+        1,
+        Decimal("2.00"),
+        6,
+    )
+    assert (cost.voice.total_inr, cost.voice.orders, cost.voice.per_order_inr) == (
+        Decimal("7.00"),
+        1,
+        Decimal("7.00"),
+    )
+    # text: s2 and s4, (4 + 5) turns x 0.10 = 0.90; their 4 minutes cost nothing
+    assert (cost.text.calls, cost.text.call_minutes, cost.text.agent_turns) == (
+        2,
+        Decimal("4.00"),
+        9,
+    )
+    assert (cost.text.total_inr, cost.text.orders, cost.text.per_order_inr) == (
+        Decimal("0.90"),
+        1,
+        Decimal("0.90"),
+    )
+    assert (cost.total_inr, cost.per_order_inr) == (Decimal("7.90"), Decimal("3.95"))
+    assert cost.rate_per_text_turn_inr == Decimal("0.1")
+
+
+def test_only_a_text_rate_still_gives_a_cost(db_session, test_settings, seeded):
+    settings = test_settings.model_copy(update={"cost_per_text_turn_inr": 0.1})
+    cost = reporting.metrics(db_session, settings, MetricFilters(campaign_id=CAMPAIGN)).cost
+    assert cost.total_inr == Decimal("1.50")  # all 15 turns were text
+    assert cost.voice.calls == 0 and cost.voice.per_order_inr is None
 
 
 def test_metrics_cost_the_same_queries_however_many_calls(
@@ -337,6 +393,8 @@ def test_cost_rates_read_from_the_environment(monkeypatch):
 
     monkeypatch.setenv("COST_PER_CALL_MINUTE_INR", "")  # what compose passes when unset
     monkeypatch.setenv("COST_PER_AGENT_TURN_INR", "0.25")
+    monkeypatch.setenv("COST_PER_TEXT_TURN_INR", "0.02")
     settings = Settings(_env_file=None)
     assert settings.cost_per_call_minute_inr is None
     assert settings.cost_per_agent_turn_inr == 0.25
+    assert settings.cost_per_text_turn_inr == 0.02

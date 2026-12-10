@@ -838,11 +838,13 @@ Where it stands:
   - `orders.orders_by_call` / `submission_problems_by_call`;
   - `followups.escalations_by_call` / `callbacks_by_call`;
   - `agent/service.py` (call facts, tool calls, sentiment, correlation lookup);
-  - `voice/service.py` (turn timings).
+  - `voice/service.py` (turn timings, which sessions ran over voice).
 - **Endpoints:** `GET /reports/metrics`, `GET /campaigns/{id}/metrics`,
   `GET /reports/trace/{any_id}`, and a `/reports` page.
 - **Cost:** `COST_PER_CALL_MINUTE_INR` and `COST_PER_AGENT_TURN_INR`, labelled as an estimate.
   Token counts are not recorded, so per-turn is the model-cost proxy.
+  **Added 2026-12-10:** cost split into voice and text calls, with `COST_PER_TEXT_TURN_INR` for
+  text (model only). A call is voice when `voice.voice_sessions` finds turn timings for it.
 
 **Acceptance:**
 - **Met:** metrics on a seeded set of calls match hand-computed values, and filters, cost and

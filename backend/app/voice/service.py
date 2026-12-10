@@ -21,6 +21,18 @@ class VoiceTiming(BaseModel):
     barge_in_stop_ms: int | None
 
 
+def voice_sessions(session: Session, session_ids: set[str]) -> set[str]:
+    """The sessions that ran over voice (browser or phone): only voice calls record timings.
+    A session not returned was a text call (M14 cost split)."""
+    if not session_ids:
+        return set()
+    return set(
+        session.scalars(
+            select(VoiceTurn.session_id).where(VoiceTurn.session_id.in_(session_ids)).distinct()
+        )
+    )
+
+
 def turn_timings(session: Session, session_id: str) -> list[VoiceTiming]:
     rows = session.scalars(
         select(VoiceTurn).where(VoiceTurn.session_id == session_id).order_by(VoiceTurn.created_at)

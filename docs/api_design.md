@@ -793,7 +793,7 @@ calls (browser and phone) are included. Rates are null when their denominator is
 | `upset_calls`, `upset_rate` | the retailer was irritated, angry or abusive at some point |
 | `upset_after_suggestion_calls`, `upset_after_suggestion_rate` | upset while a suggestion was on the table (FR-19) |
 | `outcomes` | count of call outcomes |
-| `cost` | `null` unless `COST_PER_CALL_MINUTE_INR` and/or `COST_PER_AGENT_TURN_INR` are set; then call minutes x rate + agent turns x rate, total and per order, with `"estimate": true` |
+| `cost` | `null` unless at least one of `COST_PER_CALL_MINUTE_INR`, `COST_PER_AGENT_TURN_INR`, `COST_PER_TEXT_TURN_INR` is set (an unset rate counts as 0). Split into `voice` and `text`, each with `calls`, `orders`, `total_inr`, `per_order_inr`, `call_minutes`, `agent_turns`. A call is voice when the voice module recorded turn timings for it (browser or phone); otherwise text. Voice: minutes x the minute rate + turns x the turn rate. Text: turns x the text turn rate only (no speech or telephony). The top-level figures are the sum, with `"estimate": true` |
 
 ### GET `/reports/trace/{any_id}` (M14, NFR-38)
 

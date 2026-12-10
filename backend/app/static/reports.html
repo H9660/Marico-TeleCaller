@@ -156,11 +156,13 @@ async function loadMetrics(ev) {
     ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
     $("outcomes").innerHTML = Object.entries(m.outcomes).sort((a, b) => b[1] - a[1])
       .map(([k, v]) => `<span class="pill">${esc(k)} · ${v}</span>`).join("") || `<span class="note">No calls yet.</span>`;
+    const channel = (c) => `${rupees(c.total_inr)} · ${rupees(c.per_order_inr)}/order · ${c.calls} calls, ${c.agent_turns} turns`;
     $("cost").innerHTML = m.cost ? [
       ["Total", rupees(m.cost.total_inr)], ["Per order", rupees(m.cost.per_order_inr)],
-      ["Call minutes", m.cost.call_minutes], ["Agent turns", m.cost.agent_turns],
+      ["Voice calls", channel(m.cost.voice)], ["Voice call minutes", m.cost.voice.call_minutes],
+      ["Text calls", channel(m.cost.text)],
     ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")
-      : `<dt>Not configured</dt><dd class="note">Set COST_PER_CALL_MINUTE_INR and COST_PER_AGENT_TURN_INR</dd>`;
+      : `<dt>Not configured</dt><dd class="note">Set COST_PER_CALL_MINUTE_INR, COST_PER_AGENT_TURN_INR and COST_PER_TEXT_TURN_INR</dd>`;
     $("updated").textContent = `Updated ${new Intl.DateTimeFormat("en-IN", { timeStyle: "short" }).format(new Date())}`;
   } catch (e) { $("updated").textContent = `Could not load metrics: ${e.message}`; }
 }

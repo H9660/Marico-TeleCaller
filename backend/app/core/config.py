@@ -17,11 +17,18 @@ class Settings(BaseSettings):
     app_env: str = Field(default="local", description="local | test | demo | production")
     log_level: str = "INFO"
     # Cost estimates for reports (M14), in INR, labelled as estimates. Unset: no cost is shown.
-    # Per minute of connected call (telephony + speech), and per agent turn (model tokens).
+    # Voice calls: per minute of connected call (telephony + speech to text) and per agent turn
+    # (text to speech + model). Text calls have no speech or telephony: per agent turn (model).
     cost_per_call_minute_inr: float | None = Field(default=None, ge=0)
     cost_per_agent_turn_inr: float | None = Field(default=None, ge=0)
+    cost_per_text_turn_inr: float | None = Field(default=None, ge=0)
 
-    @field_validator("cost_per_call_minute_inr", "cost_per_agent_turn_inr", mode="before")
+    @field_validator(
+        "cost_per_call_minute_inr",
+        "cost_per_agent_turn_inr",
+        "cost_per_text_turn_inr",
+        mode="before",
+    )
     @classmethod
     def _blank_is_unset(cls, value):
         # Docker Compose passes an unset rate as an empty string.

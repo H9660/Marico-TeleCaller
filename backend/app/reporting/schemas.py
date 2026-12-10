@@ -22,8 +22,22 @@ class MetricFilters(BaseModel):
     distributor_id: str | None = None
 
 
+class ChannelCost(BaseModel):
+    """The cost of the voice calls or of the text calls in a report."""
+
+    model_config = ConfigDict(frozen=True)
+
+    calls: int
+    orders: int
+    total_inr: Decimal
+    per_order_inr: Decimal | None
+    call_minutes: Decimal
+    agent_turns: int
+
+
 class CostEstimate(BaseModel):
-    """From configured per-minute and per-turn rates: an estimate, not a bill."""
+    """From configured rates: an estimate, not a bill. The top-level figures are the sum of
+    `voice` (minutes and turns at the voice rates) and `text` (turns at the text rate)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -34,6 +48,9 @@ class CostEstimate(BaseModel):
     agent_turns: int
     rate_per_minute_inr: Decimal | None
     rate_per_turn_inr: Decimal | None
+    rate_per_text_turn_inr: Decimal | None
+    voice: ChannelCost
+    text: ChannelCost
 
 
 class Metrics(BaseModel):

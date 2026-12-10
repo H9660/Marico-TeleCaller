@@ -12,7 +12,8 @@ Definitions (also in docs/api_design.md):
 - cross-sell: suggestions of kind CROSS_SELL or UPSELL, and how many the retailer accepted;
 - upset: the retailer was irritated, angry or abusive at some point;
 - duration: from the session opening to its end, answered and ended calls only;
-- cost: configured per-minute and per-turn rates, labelled as an estimate.
+- cost: configured rates, labelled as an estimate, split into voice and text calls (a call
+  is voice when the voice module recorded timings for it).
 """
 
 from collections import Counter
@@ -29,7 +30,7 @@ from app.core.errors import AppError
 from app.followups import service as followups
 from app.language import service as language
 from app.orders import service as orders
-from app.reporting.schemas import CallTrace, CostEstimate, MetricFilters, Metrics
+from app.reporting.schemas import CallTrace, ChannelCost, CostEstimate, MetricFilters, Metrics
 from app.retailers import service as retailers
 from app.voice import service as voice
 
@@ -68,19 +69,67 @@ def _seconds(record: CallRecord) -> float | None:
     return max((record.session_ended_at - record.session_started_at).total_seconds(), 0.0)
 
 
-def _cost(settings: Settings, seconds: float, turns: int, order_count: int) -> CostEstimate | None:
-    per_minute, per_turn = settings.cost_per_call_minute_inr, settings.cost_per_agent_turn_inr
-    if per_minute is None and per_turn is None:
-        return None
+def _rate_of(value: float | None) -> Decimal | None:
+    return Decimal(str(value)) if value is not None else None
+
+
+def _channel(
+    seconds: float, turns: int, calls: int, orders_: int, per_minute: Decimal, per_turn: Decimal
+) -> ChannelCost:
     minutes = Decimal(str(seconds)) / 60
-    total = minutes * Decimal(str(per_minute or 0)) + turns * Decimal(str(per_turn or 0))
-    return CostEstimate(
+    total = minutes * per_minute + turns * per_turn
+    return ChannelCost(
+        calls=calls,
+        orders=orders_,
         total_inr=total.quantize(CENTS),
-        per_order_inr=(total / order_count).quantize(CENTS) if order_count else None,
+        per_order_inr=(total / orders_).quantize(CENTS) if orders_ else None,
         call_minutes=minutes.quantize(CENTS),
         agent_turns=turns,
-        rate_per_minute_inr=Decimal(str(per_minute)) if per_minute is not None else None,
-        rate_per_turn_inr=Decimal(str(per_turn)) if per_turn is not None else None,
+    )
+
+
+def _cost(
+    settings: Settings,
+    seconds: dict[str, float],
+    turns: dict[str, int],
+    orders_by_call: dict[str, int],
+    voice_ids: set[str],
+) -> CostEstimate | None:
+    """Voice calls: minutes x the minute rate + turns x the turn rate. Text calls have no
+    speech or telephony, so only turns x the text turn rate. An unset rate counts as 0."""
+    per_minute = _rate_of(settings.cost_per_call_minute_inr)
+    per_turn = _rate_of(settings.cost_per_agent_turn_inr)
+    per_text_turn = _rate_of(settings.cost_per_text_turn_inr)
+    if per_minute is None and per_turn is None and per_text_turn is None:
+        return None
+    zero = Decimal(0)
+    parts = {}
+    for name, ids in (
+        ("voice", [s for s in turns if s in voice_ids]),
+        ("text", [s for s in turns if s not in voice_ids]),
+    ):
+        is_voice = name == "voice"
+        parts[name] = _channel(
+            sum(seconds.get(s, 0.0) for s in ids),
+            sum(turns[s] for s in ids),
+            len(ids),
+            sum(orders_by_call.get(s, 0) for s in ids),
+            (per_minute or zero) if is_voice else zero,
+            (per_turn or zero) if is_voice else (per_text_turn or zero),
+        )
+    voice, text = parts["voice"], parts["text"]
+    total = voice.total_inr + text.total_inr
+    order_count = voice.orders + text.orders
+    return CostEstimate(
+        total_inr=total,
+        per_order_inr=(total / order_count).quantize(CENTS) if order_count else None,
+        call_minutes=voice.call_minutes + text.call_minutes,
+        agent_turns=voice.agent_turns + text.agent_turns,
+        rate_per_minute_inr=per_minute,
+        rate_per_turn_inr=per_turn,
+        rate_per_text_turn_inr=per_text_turn,
+        voice=voice,
+        text=text,
     )
 
 
@@ -99,8 +148,9 @@ def metrics(session: Session, settings: Settings, filters: MetricFilters) -> Met
     suggestions = [s for f in facts.values() for s in f.suggestions]
     cross = [s for s in suggestions if s.kind in agent.CROSS_SELL_KINDS]
     accepted = sum(s.status == "ACCEPTED" for s in cross)
-    durations = [d for d in (_seconds(r) for r in calls) if d is not None]
-    turns = sum(f.turns for f in facts.values())
+    seconds = {r.session_id: d for r in calls if (d := _seconds(r)) is not None}
+    durations = list(seconds.values())
+    turns = {sid: (facts[sid].turns if sid in facts else 0) for sid in ids}
 
     return Metrics(
         filters=filters,
@@ -132,7 +182,13 @@ def metrics(session: Session, settings: Settings, filters: MetricFilters) -> Met
             sum(f.upset_at_suggestion for f in facts.values()), len(calls)
         ),
         outcomes=dict(Counter(r.outcome or r.attempt_outcome or "IN_PROGRESS" for r in records)),
-        cost=_cost(settings, sum(durations), turns, len(all_orders)),
+        cost=_cost(
+            settings,
+            seconds,
+            turns,
+            {sid: len(placed.get(sid, [])) for sid in ids},
+            voice.voice_sessions(session, ids),
+        ),
     )
 
 

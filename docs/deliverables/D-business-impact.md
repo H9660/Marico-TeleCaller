@@ -95,8 +95,17 @@ retailer over time.
 This is to be compared with the fully loaded cost of a human telecaller's order on the same
 retailer group.
 
-**Measures:** the Reports page shows cost per order from the configured rates
-(`COST_PER_CALL_MINUTE_INR`, `COST_PER_AGENT_TURN_INR`).
+**Measures:** the Reports page shows cost per order from the configured rates, separately
+for voice and text calls. The demo rates, from the figures above:
+
+| Setting | ₹ | Made up of |
+|---|---|---|
+| `COST_PER_CALL_MINUTE_INR` (voice) | 0.99 | speech to text 0.49 + telephony 0.50 (assumption) per minute |
+| `COST_PER_AGENT_TURN_INR` (voice) | 0.29 | (text to speech 2.25 + model 0.20 per call) ÷ 8.5 turns per order call |
+| `COST_PER_TEXT_TURN_INR` (text) | 0.02 | model 0.20 per call ÷ 8.5 turns; no speech or telephony |
+
+A voice order call at 2.75 minutes and 8.5 turns comes to about ₹5.2, matching the ₹3.8 of
+speech and model plus ₹1.4 of telephony above.
 
 ## What the prototype shows so far (live demo data, not a market sample)
 
