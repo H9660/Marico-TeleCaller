@@ -120,6 +120,12 @@ start; load the workbook from the host with step 3).
 `scripts/load_workbook.py --check-only` prints the report without touching the database.
 Reloading the workbook is idempotent and resets distributor stock to the snapshot.
 
+## Rebuilding the image
+
+The Dockerfile installs the dependencies from `pyproject.toml` first and copies the source last,
+so editing code and running `docker compose up -d --build` takes seconds: the slow package
+install (about 10 minutes, mostly the voice libraries) is reused until `pyproject.toml` changes.
+
 ## Watching the language decision
 
 Set `LANGUAGE_LOG_FILE=/srv/logs/log.txt` in `.env` (compose then shows it as `logs/log.txt`)
