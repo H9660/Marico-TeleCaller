@@ -399,7 +399,10 @@ conversions; `Selling_Unit` only holds the base unit (`piece`,
     `retailer_stated_units_per_pack`. The backend multiplies, and the
     result must be read back in selling units before it is added to the
     draft. A retailer-stated mapping applies only to that call. It is
-    never stored as catalogue data.
+    never stored as catalogue data. The number is accepted only if it is in the
+    retailer's own words that turn; otherwise it is ignored (the result carries a
+    `claim_ignored` note) and the quantity stays unresolved. While a box quantity is
+    unresolved, `update_order_draft` for that SKU returns `PACK_SIZE_UNKNOWN`.
 
 Request: either a numeric `quantity` with an optional `spoken_unit`, or
 `quantity_text` with the words as heard. The backend parses those
@@ -829,7 +832,7 @@ There are no words the retailer said, only codes and categories. An unknown ID r
 
 Suggested error codes: - `RETAILER_NOT_FOUND` -
 `CALL_SESSION_NOT_FOUND` - `CALL_NOT_ELIGIBLE` - `UNKNOWN_SKU` -
-`INVALID_QUANTITY` - `UNIT_MAPPING_NOT_FOUND` - `SKU_AMBIGUOUS` -
+`INVALID_QUANTITY` - `UNIT_MAPPING_NOT_FOUND` - `PACK_SIZE_UNKNOWN` - `SKU_AMBIGUOUS` -
 `QUANTITY_AMBIGUOUS` - `INSUFFICIENT_STOCK` -
 `PRICE_UNAVAILABLE` - `DRAFT_VERSION_CONFLICT` - `ORDER_NOT_CONFIRMED` -
 `IDEMPOTENCY_CONFLICT` - `PROVIDER_TIMEOUT` - `TOOL_UNAVAILABLE` -

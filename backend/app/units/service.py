@@ -13,6 +13,9 @@ from app.retailers.service import get_last_order_quantities
 from app.units.interpret import interpret_order_line
 from app.units.resolver import resolve_quantity
 from app.units.schemas import QuantityResolution
+from app.units.stated import retailer_said_pack_content
+
+__all__ = ["interpret_line_for_retailer", "resolve_quantity_unit", "retailer_said_pack_content"]
 
 
 def resolve_quantity_unit(

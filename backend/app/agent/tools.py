@@ -42,6 +42,7 @@ from app.orders.schemas import LineMode
 from app.recommendations import service as recommendations
 from app.retailers import service as retailers
 from app.units import service as units
+from app.units.schemas import ClarificationReason
 
 SALES_TOOLS = frozenset(
     {
@@ -104,6 +105,7 @@ class ResolveQuantityUnitArgs(_Strict):
     quantity_text: str | None = Field(default=None, max_length=200)
     quantity: float | None = None
     spoken_unit: str | None = Field(default=None, max_length=32)
+    # Only a number the retailer said in their own words: anything else is ignored (ADR-007).
     retailer_stated_units_per_pack: int | None = Field(default=None, ge=1)
     utterance_complete: bool = True
 
@@ -200,6 +202,7 @@ class ToolContext:
     adapter: DistributorOrderAdapter
     turn_no: int
     signals: Signals | None  # the retailer's utterance this turn; None on the opening greeting
+    utterance: str | None = None  # the retailer's words this turn: what a claim is checked against
     cross_sell_cooldown: bool = False
     correlation_id: str | None = None
     submitted_this_turn: bool = False
@@ -427,7 +430,19 @@ def _check_inventory(ctx: ToolContext, args: CheckInventoryArgs) -> dict:
     )
 
 
+def _pending_packs(ctx: ToolContext) -> dict[str, str]:
+    return json.loads(ctx.conversation.pending_packs or "{}")
+
+
+def _save_pending_packs(ctx: ToolContext, pending: dict[str, str]) -> None:
+    ctx.conversation.pending_packs = json.dumps(pending)
+
+
 def _resolve_quantity_unit(ctx: ToolContext, args: ResolveQuantityUnitArgs) -> dict:
+    """The pack content is the retailer's to state: a number the model passes that the
+    retailer did not say is ignored, and a box quantity without it stays open (ADR-007)."""
+    claimed = args.retailer_stated_units_per_pack
+    said = claimed is not None and units.retailer_said_pack_content(ctx.utterance, claimed)
     result = units.resolve_quantity_unit(
         ctx.session,
         ctx.retailer_id,
@@ -435,13 +450,33 @@ def _resolve_quantity_unit(ctx: ToolContext, args: ResolveQuantityUnitArgs) -> d
         quantity_text=args.quantity_text,
         quantity=args.quantity,
         spoken_unit=args.spoken_unit,
-        retailer_stated_units_per_pack=args.retailer_stated_units_per_pack,
+        retailer_stated_units_per_pack=claimed if said else None,
         utterance_complete=args.utterance_complete,
     )
+    if claimed is not None and not said:
+        note = (
+            f"The retailer did not say that a box holds {claimed}, so it was ignored. Ask "
+            "how many pieces are in one box, in neutral words, and never suggest a number."
+        )
+        result = result.model_copy(update={"detail": {**result.detail, "claim_ignored": note}})
+    pending = _pending_packs(ctx)
+    if result.resolved:
+        pending.pop(args.sku_id, None)
+    elif result.reason_code == ClarificationReason.UNIT_MAPPING_NOT_FOUND:
+        pending[args.sku_id] = str(result.detail.get("spoken_quantity", ""))
+    if pending != _pending_packs(ctx):
+        _save_pending_packs(ctx, pending)
     return _json(result)
 
 
 def _update_order_draft(ctx: ToolContext, args: UpdateOrderDraftArgs) -> dict:
+    if args.sku_id in _pending_packs(ctx):
+        raise AppError(
+            "PACK_SIZE_UNKNOWN",
+            "The retailer asked for boxes and has not said how many pieces are in one. Ask "
+            "them, in neutral words, then call resolve_quantity_unit with their answer. Never "
+            "assume or suggest a number.",
+        )
     draft_id = ctx.ensure_draft()
     current = orders.get_draft(ctx.session, draft_id)
     view = orders.upsert_line(
@@ -714,8 +749,9 @@ _tool(
 )
 _tool(
     "resolve_quantity_unit",
-    "Turn what the retailer said into a quantity in the product's "
-    "selling unit. Asks for clarification when unclear.",
+    "Turn what the retailer said into a quantity in the product's selling unit. Asks for "
+    "clarification when unclear. For boxes, cartons or peti, pass the pieces per box only if "
+    "the retailer said that number themselves; otherwise leave it out and ask them.",
     ResolveQuantityUnitArgs,
     _resolve_quantity_unit,
 )

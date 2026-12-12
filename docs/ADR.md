@@ -325,6 +325,25 @@ trusting free-form model arithmetic.
 **Negative** - Requires complete, maintained unit-conversion data. -
 Some conversations will need an extra clarification turn.
 
+**Amendment (2026-12-12, from a live call): a stated pack size must be the retailer's.** On a
+call the retailer said "10 box" three times and never gave the box's content. The agent model
+asked a leading question ("I need to confirm that 10 boxes means 10 pieces"), passed
+`retailer_stated_units_per_pack: 1` to the quantity tool although nobody had said it, and wrote
+the line itself as "10 pieces, EXPLICIT". The order was placed for 10 pieces. The backend had
+trusted the model's claim about what the retailer said, against ADR-001. Two rules now hold:
+
+- `retailer_stated_units_per_pack` is accepted only if that number is in the retailer's own
+  words this turn (not counting the box count or a pack size such as "200 ml"). Otherwise it is
+  ignored, the result says so, and the box quantity stays unresolved.
+- While a box quantity for a product is unresolved, no order line can be written for that
+  product (`PACK_SIZE_UNKNOWN`). It is cleared when the quantity is resolved: the retailer
+  states the pack content, or gives a plain count ("just 10 pieces").
+
+The prompt also forbids stating, assuming or suggesting a pack size, and asks the agent to
+ask neutrally, once. The pure check is `units/stated.py`; the open question is kept per call in
+`conversations.pending_packs`. Catalogue-held case sizes (a reference table supplied by Marico)
+are a possible later step; they would still be read back in pieces.
+
 ------------------------------------------------------------------------
 
 ## ADR-008: Validate distributor inventory at recommendation and submission stages

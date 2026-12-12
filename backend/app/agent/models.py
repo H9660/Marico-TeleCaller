@@ -28,6 +28,9 @@ class Conversation(Base):
     apology_given: Mapped[bool] = mapped_column(Boolean, default=False)
     interruptions: Mapped[int] = mapped_column(Integer, default=0)
     refusals: Mapped[dict] = mapped_column(Text, default="{}")  # JSON: SKU -> refusal count
+    # JSON: SKU -> the box quantity the retailer asked for whose pieces per box are not yet
+    # known. While a SKU is here no order line can be written for it (ADR-007 amendment).
+    pending_packs: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
     upset_at_suggestion: Mapped[bool] = mapped_column(Boolean, default=False)
     abuse_escalated: Mapped[bool] = mapped_column(Boolean, default=False)
     draft_id: Mapped[str | None] = mapped_column(String(32))

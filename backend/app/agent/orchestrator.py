@@ -720,6 +720,7 @@ def run_turn(
         adapter=adapter,
         turn_no=turn_no,
         signals=signals,
+        utterance=utterance,
         cross_sell_cooldown=_cross_sell_cooldown(session, conv),
         correlation_id=correlation_id,
     )

@@ -594,6 +594,11 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
   marked by the model and spoken (`app/language/turn_log.py`); names only, no transcript text.
   Under compose: `logs/log.txt`.
 
+**M4 amendment (2026-12-12, from a live call):** a pack size is accepted only if the retailer said
+it, and no order line is written for a product whose box quantity is unresolved
+(`PACK_SIZE_UNKNOWN`, `units/stated.py`, `conversations.pending_packs`); the prompt now covers
+boxes and asks for confirmation once. ADR-007 amendment.
+
 ### M11 — Voice Gateway and browser WebRTC (L) — ADR-012/013, §5.1
 
 **Scope:**

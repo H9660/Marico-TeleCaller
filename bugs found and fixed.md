@@ -175,3 +175,18 @@ call sounded like a mix of languages.
 **Fix (on trial):** with the new setting `LANGUAGE_FOLLOWS_MODEL=true`, the AI model replies in
 the language the retailer just used and labels its reply with that language. The call, the
 voice and the speech recogniser switch on that same reply. The label is never spoken.
+
+### The agent guessed how many pieces are in a box
+
+**Found:** Sat, 12 Dec 2026
+
+A retailer ordered "10 boxes" of Parachute 200 ml and never said how many pieces a box holds.
+The agent asked a leading question ("so 10 boxes means 10 pieces?"), told the system the
+retailer had said one piece per box, and placed an order for 10 pieces. That is a wrong order
+by a factor of the box size. It also asked "is this right?" before reading the order back, so
+the retailer had to confirm twice.
+
+**Fix:** the system now accepts a pack size only when the retailer said that number
+themselves, and it will not write an order line for a product whose box quantity is still
+open. The agent is told never to state or suggest a pack size, to ask once in neutral words,
+and to ask for confirmation only once, as the end of the read-back.
