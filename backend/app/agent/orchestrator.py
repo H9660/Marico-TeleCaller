@@ -58,6 +58,7 @@ from app.core.errors import AppError
 from app.core.ids import IdPrefix, new_id
 from app.followups import service as followups
 from app.language import service as language
+from app.language.agreement import Heard, language_to_reply_in
 from app.language.manager import Classifier, SpeechLanguage
 from app.language.schemas import LanguageTurn, LanguageView
 from app.language.turn_log import TurnLanguage, log_turn
@@ -591,6 +592,34 @@ def split_language_mark(text: str) -> tuple[str | None, str]:
     return language, _LANGUAGE_MARK.sub("", text).strip()
 
 
+def _reply_again_in(
+    llm: LLM, messages: list[Message], reply: str, said: str | None, heard: str, timeout: float
+) -> str | None:
+    """The same reply, said again in `heard`, or None if the model cannot or does not.
+
+    The model marked its reply with `said` but the retailer spoke `heard`. One extra model call,
+    made only on that disagreement; it is never retried, and a failure keeps the first reply."""
+    asked = list(messages)
+    asked.append(Message("assistant", reply))
+    asked.append(
+        Message(
+            "user",
+            f"[Call system, not the retailer] The retailer spoke {heard}"
+            + (f", but your reply was in {said}." if said else ", but your reply was not marked.")
+            + f" Say the same thing again in {heard}, going by the language of their words and"
+            f" not the language they talk about. Begin with [lang: {heard}].",
+        )
+    )
+    try:
+        step = _ask_model(llm, asked, timeout)
+    except LLMError:
+        return None
+    if isinstance(step, ToolCalls):
+        return None
+    marked, text = split_language_mark(step.text)
+    return step.text if marked == heard and text else None
+
+
 def _ask_model(llm: LLM, messages: list[Message], timeout: float) -> LLMStep:
     """One model step. A transient provider failure (rate limit, server error) is retried
     once (M12); a timeout is not, because a second wait would leave the retailer in silence."""
@@ -782,7 +811,38 @@ def run_turn(
     if ctx.language_switched:  # the retailer asked for a language the word lists missed
         spoken = language.get_language(session, session_id)
         change = (spoken.previous, "EXPLICIT", "MODEL")
+    corrected_from: str | None = None  # the language the model marked, replaced (language log)
+    disagreed_with: str | None = None  # the heard language the model would not reply in
     if reply_text is not None:
+        asked_for = ctx.language_switched or (
+            language_turn is not None and language_turn.source == "REQUEST"
+        )
+        first_marked, _ = split_language_mark(reply_text)
+        wanted = (
+            language_to_reply_in(
+                Heard(
+                    language=language_turn.heard,
+                    source=language_turn.source,
+                    words=len(utterance.split()),
+                ),
+                marked=first_marked,
+                call_language=spoken.current,
+                asked_for_language=asked_for,
+            )
+            if language_follows_model and language_turn is not None and utterance is not None
+            else None
+        )
+        if wanted:
+            asked = time.perf_counter()
+            again = _reply_again_in(
+                llm, messages, reply_text, first_marked, wanted, timeout_seconds
+            )
+            model_s += time.perf_counter() - asked
+            if again is not None:
+                corrected_from = first_marked or spoken.current
+                reply_text = again
+            else:
+                disagreed_with = wanted
         marked, reply_text = split_language_mark(reply_text)
         if language_follows_model and marked is not None and utterance is not None:
             followed = language.follow_reply(session, clock, session_id, turn_no, marked)
@@ -818,6 +878,8 @@ def run_turn(
             change_reason=change[1],
             change_source=change[2],
             unsupported=language_turn.unsupported if language_turn else None,
+            corrected_from=corrected_from,
+            kept_against=disagreed_with,
         )
     )
 

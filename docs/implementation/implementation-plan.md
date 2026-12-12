@@ -586,6 +586,10 @@ M6 and M7 can run in parallel with M4/M5. M8 can start once M5 is done, with M6/
   until live calls confirm it. With it, `SARVAM_STT_AUTO_LANGUAGE` lets speech recognition
   detect every utterance, so any language can follow any other; measured live on 10 languages
   and Hinglish (`docs/integrations/sarvam.md`).
+- **Added 2026-12-12 (from a live call):** the model's reply language is checked against the
+  language heard; on a disagreement in an utterance of three or more words the reply is redone
+  once in the heard language (`language/agreement.py`, ADR-015 amendment). The prompt also tells
+  the model to go by the language of the words, not the language they mention.
 - **Added 2026-12-12:** `LANGUAGE_LOG_FILE`, a live one-line-per-turn log of the language heard,
   marked by the model and spoken (`app/language/turn_log.py`); names only, no transcript text.
   Under compose: `logs/log.txt`.

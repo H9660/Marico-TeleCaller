@@ -36,6 +36,8 @@ class TurnLanguage:
     change_reason: str | None
     change_source: str | None
     unsupported: str | None
+    corrected_from: str | None = None  # the model's reply was in this language; redone in `spoken`
+    kept_against: str | None = None  # the retailer spoke this, the model would not reply in it
 
 
 def configure(path: str | None) -> None:
@@ -70,6 +72,10 @@ def format_line(turn: TurnLanguage) -> str:
             f"changed={turn.changed_from}->{turn.spoken} "
             f"({turn.change_reason or '?'}, {turn.change_source or '?'})"
         )
+    if turn.corrected_from:
+        parts.append(f"corrected={turn.corrected_from}->{turn.spoken} (reply redone)")
+    if turn.kept_against:
+        parts.append(f"disagreement_kept={turn.kept_against} spoken, replied in {turn.spoken}")
     if turn.unsupported:
         parts.append(f"cannot_speak={turn.unsupported}")
     return " | ".join(parts)

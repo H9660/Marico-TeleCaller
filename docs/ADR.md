@@ -645,6 +645,25 @@ another. With `SARVAM_STT_AUTO_LANGUAGE=true` it detects every utterance (measur
 its detected language is passed to the model ("Speech recognition heard Marathi"), which
 matters where two languages share a script (Hindi and Marathi, Bengali and Assamese).
 
+**Reply language checked against the language heard (2026-12-12, from a live call).** On a call
+the retailer spoke Gujarati ("I do not understand you, I know Bengali") and the model answered in
+Bengali: it read the language they talked about as the language to use, and kept to its own
+earlier replies. The model's mark alone is therefore not trusted when the recogniser disagrees.
+In the `LANGUAGE_FOLLOWS_MODEL` mode:
+
+- The model is told the language detected in the last message every turn (not only when the
+  recogniser was sure), and to go by the language the words are in, not the language they
+  mention.
+- If the reply's language (its mark, or the call's language if unmarked) differs from the
+  language detected in an utterance of at least three words, and the retailer did not ask for a
+  language that turn, the backend asks the model once to say the same thing again in the heard
+  language. That is one extra model call, made only on a disagreement. If the redo fails or is
+  still in another language, the first reply stands and the log records the disagreement.
+- Shorter utterances ("haan", "ok") are never used to override the model: the recogniser is
+  often sure about a single word and wrong. A requested language is never second-guessed.
+
+The decision rule is a pure function (`language/agreement.py`).
+
 **Language turn log (2026-12-12).** To see the decision turn by turn, `LANGUAGE_LOG_FILE` writes
 one line per turn to a file, flushed at once so it can be followed live: session, turn, the
 language heard (with its source and confidence), the language the model marked its reply with,

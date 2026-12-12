@@ -415,7 +415,7 @@ def test_the_language_speech_recognition_heard_reaches_the_model(db_session, clo
         speech=SpeechLanguage("mr-IN", 1.0),
         language_follows_model=True,
     )
-    assert "Speech recognition heard Marathi" in _system_text(llm)
+    assert "The last message was detected as Marathi" in _system_text(llm)
     assert result.language == "Marathi"  # Hindi to Marathi in the same reply
 
 
@@ -450,3 +450,147 @@ def test_every_turn_writes_a_language_line_without_the_words_spoken(
     assert "changed=Hindi->Marathi (FOLLOWED, MODEL)" in retailer_turn
     text = path.read_text(encoding="utf-8")
     assert "दहा" not in text and "sangto" not in text  # never what was said
+
+
+# --- the reply must agree with the language heard (ADR-015 amendment, 2026-12-12) ----------
+
+GUJARATI_WORDS = "મને તમારી વાત સમજમાં નથી આવે"  # six words: "I do not understand you"
+
+
+def _gujarati_turn(db_session, clock, adapter, call, llm, **kwargs):
+    from app.language.manager import SpeechLanguage
+
+    return _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        llm,
+        GUJARATI_WORDS,
+        speech=SpeechLanguage("gu-IN", 1.0),
+        language_follows_model=True,
+        **kwargs,
+    )
+
+
+@pytest.mark.db
+def test_a_reply_in_the_wrong_language_is_redone_in_the_language_heard(
+    db_session, clock, adapter, call, tmp_path
+):
+    """Owner's call, 2026-12-12: Gujarati was spoken and the model answered in Bengali."""
+    from app.language import turn_log
+
+    path = tmp_path / "log.txt"
+    turn_log.configure(str(path))
+    try:
+        _open(db_session, clock, adapter, call)
+        llm = FakeLLM([reply("[lang: Bengali] ami bujhi."), reply("[lang: Gujarati] Maaf karo.")])
+        result = _gujarati_turn(db_session, clock, adapter, call, llm)
+    finally:
+        turn_log.configure(None)
+    assert len(llm.calls) == 2  # the one extra model call
+    assert (result.language, result.reply) == ("Gujarati", "Maaf karo.")
+    redo = llm.calls[1][0]
+    assert redo[-2].role == "assistant" and "ami bujhi" in redo[-2].content
+    assert redo[-1].role == "user" and "Gujarati" in redo[-1].content
+    assert "Bengali" in redo[-1].content  # told which language it wrongly used
+    assert "corrected=Bengali->Gujarati" in path.read_text(encoding="utf-8").splitlines()[-1]
+
+
+@pytest.mark.db
+def test_a_reply_in_the_right_language_costs_no_extra_model_call(db_session, clock, adapter, call):
+    _open(db_session, clock, adapter, call)
+    llm = FakeLLM([reply("[lang: Gujarati] Maaf karo.")])
+    result = _gujarati_turn(db_session, clock, adapter, call, llm)
+    assert len(llm.calls) == 1 and result.language == "Gujarati"
+
+
+@pytest.mark.db
+def test_a_short_utterance_or_an_explicit_request_is_not_second_guessed(
+    db_session, clock, adapter, call
+):
+    from app.language.manager import SpeechLanguage
+
+    _open(db_session, clock, adapter, call)
+    short = FakeLLM([reply("[lang: Hindi] Ji.")])
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        short,
+        "હા હા",
+        speech=SpeechLanguage("gu-IN", 1.0),
+        language_follows_model=True,
+    )
+    assert len(short.calls) == 1  # two words: too thin to override the model
+    asked = FakeLLM([reply("[lang: Hindi] Ji.")])
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        asked,
+        "Let us talk in English please",
+        language_follows_model=True,
+    )
+    assert len(asked.calls) == 1  # the retailer asked for English: not second-guessed here
+
+
+@pytest.mark.db
+def test_if_the_model_will_not_redo_the_reply_the_first_one_stands_and_it_is_logged(
+    db_session, clock, adapter, call, tmp_path
+):
+    from app.language import turn_log
+
+    path = tmp_path / "log.txt"
+    turn_log.configure(str(path))
+    try:
+        _open(db_session, clock, adapter, call)
+        stubborn = FakeLLM([reply("[lang: Bengali] ami bujhi."), reply("[lang: Bengali] ami.")])
+        result = _gujarati_turn(db_session, clock, adapter, call, stubborn)
+        _open_failed = FakeLLM([reply("[lang: Bengali] ami bujhi.")])  # the redo raises LLMError
+        failed = _gujarati_turn(db_session, clock, adapter, call, _open_failed)
+    finally:
+        turn_log.configure(None)
+    assert len(stubborn.calls) == 2
+    assert (result.language, result.reply) == ("Bengali", "ami bujhi.")  # still consistent
+    assert failed.language == "Bengali" and failed.reply == "ami bujhi."
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert all("disagreement_kept=Gujarati spoken, replied in Bengali" in ln for ln in lines[-2:])
+
+
+@pytest.mark.db
+def test_with_the_rules_deciding_there_is_no_second_model_call(db_session, clock, adapter, call):
+    from app.language.manager import SpeechLanguage
+
+    _open(db_session, clock, adapter, call)
+    llm = FakeLLM([reply("[lang: Bengali] ami bujhi.")])
+    _turn(
+        db_session,
+        clock,
+        adapter,
+        call,
+        llm,
+        GUJARATI_WORDS,
+        speech=SpeechLanguage("gu-IN", 1.0),
+    )
+    assert len(llm.calls) == 1
+
+
+def test_the_prompt_tells_the_model_to_go_by_the_language_of_the_words():
+    from app.agent.policy import language_instructions
+    from app.language.schemas import LanguageTurn, LanguageView
+
+    view = LanguageView(
+        preferred="Hindi",
+        current="Bengali",
+        previous=None,
+        detected="Gujarati",
+        confidence=1.0,
+        awaiting_choice=False,
+    )
+    turn = LanguageTurn(language=view, source="TEXT", heard="Gujarati", heard_confidence=1.0)
+    text = language_instructions(view, turn, follows_model=True)
+    assert "not the language they talk about" in text
+    assert "detected as Gujarati" in text  # also when the detection came from the text

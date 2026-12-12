@@ -159,12 +159,15 @@ def language_instructions(
             "Begin every reply with the marker [lang: <language>] naming the language of the "
             "reply, for example [lang: English]. The marker is removed before the reply is "
             "spoken.",
+            "Go by the language the words are in, not the language they talk about: a retailer "
+            "who says in Gujarati that they know Bengali is speaking Gujarati, so reply in "
+            "Gujarati. Only switch to a language they ask you to use.",
         ]
-        if turn is not None and turn.source == "ASR" and language.detected:
+        if turn is not None and turn.heard:
             # Speech recognition hears what text cannot show: Hindi and Marathi share a script.
             lines.append(
-                f"Speech recognition heard {language.detected} in the last message. Trust it "
-                "unless the words clearly say otherwise."
+                f"The last message was detected as {turn.heard}. Reply in {turn.heard} unless "
+                "the retailer asked for another language."
             )
     else:
         lines = [f"Speak {language.current} in this reply."]
