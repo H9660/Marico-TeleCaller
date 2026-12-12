@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     # it ([lang: English]); the call follows it at once (ADR-015 amendment, 2026-12-10).
     # False: the LanguageManager's rules decide, and an implicit change needs two turns.
     language_follows_model: bool = False
+    # A live log of the language decided on every turn (language names only, never what was
+    # said): one line per turn, appended to this file. Empty: off. E.g. logs/log.txt.
+    language_log_file: str | None = None
     # "claude_code": the local `claude -p` CLI (docs/integrations/claude-code.md). Developer
     # testing on the host only: not for the demo or production (ADR-019 amendment).
     # "aicredits": a prepaid INR gateway to Claude and others, OpenAI format

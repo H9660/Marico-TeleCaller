@@ -645,6 +645,12 @@ another. With `SARVAM_STT_AUTO_LANGUAGE=true` it detects every utterance (measur
 its detected language is passed to the model ("Speech recognition heard Marathi"), which
 matters where two languages share a script (Hindi and Marathi, Bengali and Assamese).
 
+**Language turn log (2026-12-12).** To see the decision turn by turn, `LANGUAGE_LOG_FILE` writes
+one line per turn to a file, flushed at once so it can be followed live: session, turn, the
+language heard (with its source and confidence), the language the model marked its reply with,
+the language spoken, and any switch with its reason. It holds language names only, never what
+was said or any contact ID. Under compose it appears on the host as `logs/log.txt`.
+
 ------------------------------------------------------------------------
 
 ## ADR-016: Define the order format that the agent should follow for the distributor system

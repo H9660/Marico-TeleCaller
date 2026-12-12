@@ -417,3 +417,36 @@ def test_the_language_speech_recognition_heard_reaches_the_model(db_session, clo
     )
     assert "Speech recognition heard Marathi" in _system_text(llm)
     assert result.language == "Marathi"  # Hindi to Marathi in the same reply
+
+
+@pytest.mark.db
+def test_every_turn_writes_a_language_line_without_the_words_spoken(
+    db_session, clock, adapter, call, tmp_path
+):
+    """Owner, 2026-12-12: a live log.txt of the language decided on each turn."""
+    from app.language import turn_log
+    from app.language.manager import SpeechLanguage
+
+    path = tmp_path / "log.txt"
+    turn_log.configure(str(path))
+    try:
+        _open(db_session, clock, adapter, call)
+        _turn(
+            db_session,
+            clock,
+            adapter,
+            call,
+            FakeLLM([reply("[lang: Marathi] Ho, sangto.")]),
+            "मला दहा डबे पाहिजेत",
+            speech=SpeechLanguage("mr-IN", 1.0),
+            language_follows_model=True,
+        )
+    finally:
+        turn_log.configure(None)
+    opening, retailer_turn = path.read_text(encoding="utf-8").splitlines()
+    assert "heard=none" in opening and "spoken=Hindi" in opening
+    assert "heard=Marathi (ASR 1.00)" in retailer_turn
+    assert "model_marked=Marathi | spoken=Marathi" in retailer_turn
+    assert "changed=Hindi->Marathi (FOLLOWED, MODEL)" in retailer_turn
+    text = path.read_text(encoding="utf-8")
+    assert "दहा" not in text and "sangto" not in text  # never what was said

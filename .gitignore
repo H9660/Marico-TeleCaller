@@ -11,6 +11,9 @@ __pycache__/
 build/
 dist/
 
+# Live logs (the language turn log)
+logs/
+
 # Tooling
 .pytest_cache/
 .ruff_cache/

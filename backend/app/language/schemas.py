@@ -24,6 +24,8 @@ class LanguageTurn(BaseModel):
     reason: str | None = None  # EXPLICIT | IMPLICIT | CHOICE when changed or chosen
     source: str | None = None  # REQUEST | ASR | TEXT | MODEL
     unsupported: str | None = None  # asked for or heard, but cannot be spoken
+    heard: str | None = None  # the language detected in this turn's words (None: no signal)
+    heard_confidence: float | None = None
 
 
 class LanguageEventView(BaseModel):

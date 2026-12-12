@@ -65,6 +65,7 @@ services:
       COST_PER_AGENT_TURN_INR: ${COST_PER_AGENT_TURN_INR:-}
       COST_PER_TEXT_TURN_INR: ${COST_PER_TEXT_TURN_INR:-}
       LANGUAGE_FOLLOWS_MODEL: ${LANGUAGE_FOLLOWS_MODEL:-false}
+      LANGUAGE_LOG_FILE: ${LANGUAGE_LOG_FILE:-}
       # Browser voice: Docker Desktop needs the TURN relay below (docs/integrations/webrtc.md).
       # 127.0.0.1, not localhost: avoids the IPv6 address (::1) that localhost may resolve to.
       VOICE_TURN_URL: ${VOICE_TURN_URL:-turn:127.0.0.1:3478}
@@ -73,6 +74,9 @@ services:
       VOICE_RELAY_ONLY: ${VOICE_RELAY_ONLY:-true}
     ports:
       - "${APP_HOST_PORT:-8000}:8000"
+    volumes:
+      # The live language log (LANGUAGE_LOG_FILE=/srv/logs/log.txt) appears here as logs/log.txt.
+      - ./logs:/srv/logs
 
   # Local TURN relay for browser WebRTC (dev only; credentials are not secrets here).
   turn:

@@ -132,6 +132,8 @@ def _apply(
         reason=decision.reason.value if decision.reason else None,
         source=decision.source.value if decision.source else None,
         unsupported=decision.unsupported,
+        heard=decision.heard,
+        heard_confidence=decision.heard_confidence,
     )
 
 

@@ -75,6 +75,8 @@ class Decision:
     reason: Reason | None = None  # set when the language changed or was chosen
     source: Source | None = None
     unsupported: str | None = None  # a language asked for or heard that cannot be spoken
+    heard: str | None = None  # the language detected in this turn's words (turn log)
+    heard_confidence: float | None = None
 
 
 def initial_state(preferred: str) -> LanguageState:
@@ -145,31 +147,34 @@ def observe(
     switched to here; explicit requests and the D-8 choice still are."""
     requested = explicit_request(text)
     if requested is not None:
-        return request(state, requested, Source.REQUEST)
+        return replace(request(state, requested, Source.REQUEST), heard=requested)
 
     detection, source = _detect(state, text, speech, classify)
     language = detection.language
+    heard = (language, round(detection.confidence, 3)) if language else (None, None)
+
+    def done(decision: Decision) -> Decision:
+        return replace(decision, heard=heard[0], heard_confidence=heard[1])
+
     if language is None:  # a mixed turn breaks a run; a turn with no signal does not
-        return Decision(
-            replace(state, streak_language=None, streak=0) if detection.mixed else state,
-            source=source,
-        )
+        kept = replace(state, streak_language=None, streak=0) if detection.mixed else state
+        return done(Decision(kept, source=source))
 
     state = replace(state, detected=language, confidence=round(detection.confidence, 3))
     if language not in SPOKEN:
-        return Decision(
-            replace(state, streak_language=None, streak=0), source=source, unsupported=language
-        )
+        cleared = replace(state, streak_language=None, streak=0)
+        return done(Decision(cleared, source=source, unsupported=language))
     if state.awaiting_choice:
-        return _settle(state, language, Reason.CHOICE, source)
+        return done(_settle(state, language, Reason.CHOICE, source))
     if language == state.current:
-        return Decision(replace(state, streak_language=None, streak=0), source=source)
+        return done(Decision(replace(state, streak_language=None, streak=0), source=source))
     if not implicit:
-        return Decision(state, source=source)
+        return done(Decision(state, source=source))
     streak = state.streak + 1 if state.streak_language == language else 1
     if streak >= SWITCH_AFTER_TURNS:
-        return _settle(state, language, Reason.IMPLICIT, source)
-    return Decision(replace(state, streak_language=language, streak=streak), source=source)
+        return done(_settle(state, language, Reason.IMPLICIT, source))
+    run = replace(state, streak_language=language, streak=streak)
+    return done(Decision(run, source=source))
 
 
 def follow(state: LanguageState, language: str) -> Decision:

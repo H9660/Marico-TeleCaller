@@ -120,6 +120,13 @@ start; load the workbook from the host with step 3).
 `scripts/load_workbook.py --check-only` prints the report without touching the database.
 Reloading the workbook is idempotent and resets distributor stock to the snapshot.
 
+## Watching the language decision
+
+Set `LANGUAGE_LOG_FILE=/srv/logs/log.txt` in `.env` (compose then shows it as `logs/log.txt`)
+and follow it during a call, for example `tail -f logs/log.txt`. Each turn adds one line: the
+language heard, the language the model marked its reply with, the language spoken, and any
+switch. It never contains what was said.
+
 ## Tests
 
 ```bash

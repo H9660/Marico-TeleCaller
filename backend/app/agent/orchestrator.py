@@ -60,6 +60,7 @@ from app.followups import service as followups
 from app.language import service as language
 from app.language.manager import Classifier, SpeechLanguage
 from app.language.schemas import LanguageTurn, LanguageView
+from app.language.turn_log import TurnLanguage, log_turn
 from app.orders import service as orders
 from app.orders.adapters import DistributorOrderAdapter
 from app.orders.schemas import DraftView, OrderRecord
@@ -770,12 +771,24 @@ def run_turn(
                 )
     except (LLMError, AppError):
         reply_text = None
+    # What changed the language this turn, for the language log: the retailer's words
+    # (language_turn), a request the model reported (tool), or the model's reply mark.
+    change = (
+        (language_turn.changed_from, language_turn.reason, language_turn.source)
+        if language_turn is not None and language_turn.changed_from
+        else (None, None, None)
+    )
+    marked = None
     if ctx.language_switched:  # the retailer asked for a language the word lists missed
         spoken = language.get_language(session, session_id)
+        change = (spoken.previous, "EXPLICIT", "MODEL")
     if reply_text is not None:
         marked, reply_text = split_language_mark(reply_text)
         if language_follows_model and marked is not None and utterance is not None:
-            spoken = language.follow_reply(session, clock, session_id, turn_no, marked).language
+            followed = language.follow_reply(session, clock, session_id, turn_no, marked)
+            spoken = followed.language
+            if followed.changed_from:
+                change = (followed.changed_from, followed.reason, followed.source)
         if not reply_text:
             reply_text = None
     if reply_text is None:
@@ -791,6 +804,22 @@ def run_turn(
     if is_apology(final_text):
         tracker.record_apology()
     _record_turn(session, clock, session_id, turn_no, "AGENT", final_text, store_transcript)
+    log_turn(
+        TurnLanguage(
+            session_id=session_id,
+            turn_no=turn_no,
+            at=clock.now(),
+            heard=language_turn.heard if language_turn else None,
+            heard_source=language_turn.source if language_turn else None,
+            heard_confidence=language_turn.heard_confidence if language_turn else None,
+            model_marked=marked,
+            spoken=spoken.current,
+            changed_from=change[0],
+            change_reason=change[1],
+            change_source=change[2],
+            unsupported=language_turn.unsupported if language_turn else None,
+        )
+    )
 
     _save_sentiment(conv, tracker.state)
     conv.state = "LISTENING"

@@ -26,6 +26,7 @@ from app.core.db import make_engine, make_session_factory
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import CorrelationIdMiddleware
+from app.language import turn_log
 from app.language.manager import Classifier
 from app.orders.adapters import DistributorOrderAdapter, MockOrderAdapter
 from app.telephony.client import ExotelClient, TelephonyClient, TwilioClient
@@ -110,6 +111,7 @@ def create_app(
     app.state.turn_timeout_seconds = turn_timeout_seconds
     app.state.store_transcript = store_transcript
     app.state.language_follows_model = settings.language_follows_model
+    turn_log.configure(settings.language_log_file or None)
 
     app.add_middleware(CorrelationIdMiddleware)
     register_error_handlers(app)
