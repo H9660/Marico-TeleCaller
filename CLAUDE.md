@@ -123,3 +123,14 @@ cd backend && ../.venv/Scripts/python.exe -m uvicorn app.asgi:app --reload
 - Set `PYTHONIOENCODING=utf-8` when printing Devanagari to the console.
 - Docker Desktop must be running. "Failed to write cache file" warnings from ruff on
   OneDrive are harmless.
+
+## General Rules:
+
+1. Always create schemas for return types and also for function arguements. If a code block raises an error we should have schemas for that as well like AppError, AuthorizationError etc.
+
+2. Always create these five documents before building any documents:
+  - Functional Requirements.md  -> This should be the first document
+  - Non Functional Requirements.md  -> This should follow next
+  - ADR.md -> This should take reference from above two and then build upon it.
+  - Architecture.md -> Create this after ADRs
+  - Implementation_Plan.md -> At the last based on the above four documents.
