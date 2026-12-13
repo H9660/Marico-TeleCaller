@@ -31,3 +31,6 @@ Thumbs.db
 
 # Local test reports (scenario suite tier 2)
 reports/
+
+# Private keys never belong in the repository
+*.pem

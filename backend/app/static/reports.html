@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/call/theme.css">
+<link rel="stylesheet" href="/static/call/theme.css?v=3">
 <style>
 body { min-height: 100%; height: auto; }
 .workspace { display: flex; flex-direction: column; gap: 16px; padding: 16px var(--gutter) 32px; max-width: 1440px; width: 100%; margin: 0 auto; }
@@ -25,11 +25,16 @@ body { min-height: 100%; height: auto; }
 .stat span { color: var(--text-secondary); font-weight: 600; line-height: 19px; }
 .stat strong { font-size: 25px; line-height: 29px; font-weight: 700; }
 .stat small { color: var(--text-secondary); font-weight: 500; }
-.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 0; }
 .kv dt { color: var(--text-secondary); font-weight: 500; }
 .kv dd { margin: 0; font-weight: 600; text-align: right; }
-.outcomes { display: flex; flex-wrap: wrap; gap: 6px; }
+.outcomes { display: flex; flex-direction: column; gap: 8px; }
+.bar-row { display: grid; grid-template-columns: minmax(130px, 38%) minmax(0, 1fr) 36px; align-items: center; gap: 4px 10px; }
+.bar-name { font-weight: 600; font-size: 13px; color: var(--text-secondary); }
+.bar { height: 8px; border-radius: 99px; background: var(--surface-muted); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--brand-accent), #2383dc); }
+.bar-row b { text-align: right; }
 .note { color: var(--text-secondary); font-weight: 500; }
 .trace { display: flex; flex-direction: column; gap: 12px; }
 .trace-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -40,18 +45,32 @@ body { min-height: 100%; height: auto; }
 .ok { color: var(--success); font-weight: 600; }
 .bad { color: var(--warning); font-weight: 600; }
 .error { color: var(--danger); font-weight: 600; }
-@media (max-width: 1100px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .columns, .trace-grid { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .columns, .trace-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .workspace { padding-top: 12px; gap: 12px; }
+  .breadcrumb { display: none; }
+  .stat { padding: 10px 12px; }
+  .stat strong { font-size: 21px; }
+  .field { flex: 1 1 calc(50% - 12px); min-width: 0; }
+  .field input, .field select { width: 100%; min-width: 0; }
+  .field.wide { flex-basis: 100%; min-width: 0; }
+  .toolbar .btn { flex: 1 1 100%; }
+  #cost { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+  #cost dd { text-align: left; margin-bottom: 8px; }
+  .row { flex-wrap: wrap; }
+  .bar-row { grid-template-columns: minmax(0, 1fr) 36px; }
+  .bar-row .bar { grid-column: 1 / -1; grid-row: 2; }
+}
 </style>
 </head>
 <body>
 <header class="app-header">
   <div class="identity">
     <div class="voice-mark"><img class="ico" src="/static/call/icons/wave.svg" width="24" height="24" alt=""></div>
-    <div><p class="product-name">GT Telecalling Agent</p><p class="product-sub">Live demo</p></div>
+    <div><p class="product-name">GT Telecalling Agent</p><p class="product-sub">Marico · General Trade</p></div>
   </div>
   <div class="environment">
     <nav class="nav" aria-label="Demo pages"><a href="/call">Call workspace</a><a href="/orders">Orders</a><a href="/reports" aria-current="page">Reports</a></nav>
-    <div class="badge"><img class="ico" src="/static/call/icons/flask.svg" width="15" height="15" alt="">Synthetic data</div>
   </div>
 </header>
 
@@ -154,8 +173,13 @@ async function loadMetrics(ev) {
       ["Upset right after a suggestion", `${pct(m.upset_after_suggestion_rate)} (${m.upset_after_suggestion_calls})`],
       ["Submission failures", `${m.submission_failures} on ${m.calls_with_submission_failure} calls`],
     ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
-    $("outcomes").innerHTML = Object.entries(m.outcomes).sort((a, b) => b[1] - a[1])
-      .map(([k, v]) => `<span class="pill">${esc(k)} · ${v}</span>`).join("") || `<span class="note">No calls yet.</span>`;
+    const outcomes = Object.entries(m.outcomes).sort((a, b) => b[1] - a[1]);
+    const most = outcomes.length ? outcomes[0][1] : 0;
+    $("outcomes").innerHTML = outcomes.map(([k, v]) => {
+      const name = k.charAt(0) + k.slice(1).toLowerCase().replace(/_/g, " ");
+      return `<div class="bar-row"><span class="bar-name">${esc(name)}</span><span class="bar" aria-hidden="true">` +
+        `<i style="width:${most ? Math.round((v / most) * 100) : 0}%"></i></span><b>${esc(v)}</b></div>`;
+    }).join("") || `<span class="note">No calls yet.</span>`;
     const channel = (c) => `${rupees(c.total_inr)} · ${rupees(c.per_order_inr)}/order · ${c.calls} calls, ${c.agent_turns} turns`;
     $("cost").innerHTML = m.cost ? [
       ["Total", rupees(m.cost.total_inr)], ["Per order", rupees(m.cost.per_order_inr)],

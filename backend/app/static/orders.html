@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Gujarati:wght@400;500;600;700&family=Roboto+Mono&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/call/theme.css">
+<link rel="stylesheet" href="/static/call/theme.css?v=3">
 <style>
 body { min-height: 100%; height: auto; }
 .workspace { display: flex; flex-direction: column; gap: 16px; padding: 16px var(--gutter) 32px; max-width: 1440px; width: 100%; margin: 0 auto; }
@@ -87,6 +87,30 @@ body { min-height: 100%; height: auto; }
   .grid > .items-summary, .grid > .status { display: none; }
   .detail { grid-template-columns: 1fr; padding-left: 16px; }
 }
+@media (max-width: 760px) {
+  .workspace { padding-top: 12px; gap: 12px; }
+  .breadcrumb { display: none; }
+  .stat { padding: 10px 12px; }
+  .stat strong { font-size: 21px; }
+  .toolbar { flex-wrap: wrap; }
+  .filter { flex-basis: 100%; }
+  .updated { flex: 1; padding-bottom: 0; align-self: center; }
+  .list-head { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .grid.head { display: none; }
+  .order > .grid { grid-template-columns: minmax(0, 1fr) auto 24px; row-gap: 6px; padding: 12px 14px;
+    grid-template-areas: "who value toggle" "when status toggle" "items items items"; }
+  .order > .grid > .toggle { grid-area: toggle; justify-self: end; }
+  .order > .grid > .mono { display: none; }
+  .order > .grid > .who { grid-area: who; }
+  .order > .grid > .who strong, .order > .grid > .who span { white-space: normal; }
+  .order > .grid > .when { grid-area: when; font-size: 13px; color: var(--text-secondary); }
+  .order > .grid > .value { grid-area: value; }
+  .order > .grid > .status { grid-area: status; display: block; justify-self: end; }
+  .order > .grid > .items-summary { grid-area: items; display: block; white-space: normal; }
+  .detail { padding: 4px 12px 14px; }
+  .c-unit, .c-price { display: none; }
+  .c-value { width: 90px; }
+}
 @media (prefers-reduced-motion: reduce) { .toggle { transition: none; } }
 </style>
 </head>
@@ -94,11 +118,10 @@ body { min-height: 100%; height: auto; }
 <header class="app-header">
   <div class="identity">
     <div class="voice-mark"><img class="ico" src="/static/call/icons/wave.svg" width="24" height="24" alt=""></div>
-    <div><p class="product-name">GT Telecalling Agent</p><p class="product-sub">Live demo</p></div>
+    <div><p class="product-name">GT Telecalling Agent</p><p class="product-sub">Marico · General Trade</p></div>
   </div>
   <div class="environment">
     <nav class="nav" aria-label="Demo pages"><a href="/call">Call workspace</a><a href="/orders" aria-current="page">Orders</a><a href="/reports">Reports</a></nav>
-    <div class="badge"><img class="ico" src="/static/call/icons/flask.svg" width="15" height="15" alt="">Synthetic data</div>
   </div>
 </header>
 

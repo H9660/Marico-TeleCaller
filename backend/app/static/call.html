@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Gujarati:wght@400;500;600;700&family=Roboto+Mono&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/call/theme.css">
+<link rel="stylesheet" href="/static/call/theme.css?v=3">
 <style>
 /* Workspace */
 .workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 16px var(--gutter) 24px; }
@@ -157,9 +157,34 @@
 /* 1440 x 900 is the design size; 1280 x 800 keeps both columns with a narrower side panel. */
 @media (max-width: 1360px) { :root { --side: 440px; --gutter: 24px; --turn-size: 18px; --turn-line: 26px; } }
 @media (max-width: 1000px) {
-  body { height: auto; }
-  .columns { grid-template-columns: 1fr; }
-  .transcript { min-height: 480px; }
+  html, body { height: auto; }
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .conversation, .side { min-width: 0; }
+  .side { overflow: visible; }
+  .transcript { flex: none; height: min(70vh, 620px); min-height: 420px; }
+}
+@media (max-width: 760px) {
+  :root { --turn-size: 16px; --turn-line: 23px; }
+  .workspace { padding-top: 12px; gap: 12px; }
+  .columns { gap: 12px; }
+  .breadcrumb { display: none; }
+  .workspace-title { flex-wrap: wrap; }
+  .workspace-title h1 { font-size: 21px; }
+  .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .actions .btn { white-space: normal; text-align: center; padding: 8px 6px; gap: 6px; font-size: 13px; line-height: 17px; }
+  .actions .elapsed { grid-column: 1 / -1; justify-content: center; }
+  .strip { flex-wrap: wrap; }
+  .strip-detail { white-space: normal; flex-basis: 100%; order: 2; }
+  .bubble { width: min(616px, 92%); }
+  .state-row { flex-wrap: wrap; }
+  .steps { flex-wrap: wrap; row-gap: 8px; column-gap: 12px; }
+  .connector { display: none; }
+  .c-unit { display: none; }
+  .c-value { width: 76px; }
+  .result-row { flex-wrap: wrap; }
+  .order-ref { white-space: normal; overflow-wrap: anywhere; }
+  .options { max-height: 50vh; }
+  .option { white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } .levels i { transition: none; } }
 </style>
@@ -168,11 +193,10 @@
 <header class="app-header">
   <div class="identity">
     <div class="voice-mark"><img class="ico" src="/static/call/icons/wave.svg" width="24" height="24" alt=""></div>
-    <div><p class="product-name">GT Telecalling Agent</p><p class="product-sub">Live demo</p></div>
+    <div><p class="product-name">GT Telecalling Agent</p><p class="product-sub">Marico · General Trade</p></div>
   </div>
   <div class="environment">
     <nav class="nav" aria-label="Demo pages"><a href="/call" aria-current="page">Call workspace</a><a href="/orders">Orders</a><a href="/reports">Reports</a></nav>
-    <div class="badge"><img class="ico" src="/static/call/icons/flask.svg" width="15" height="15" alt="">Synthetic data</div>
     <div class="connection" id="connection" role="status"></div>
   </div>
 </header>
