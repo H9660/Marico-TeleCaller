@@ -1083,3 +1083,35 @@ open and are tracked in `docs/implementation/implementation-plan.md`
 - [x] Live confirmation of the Gemini compatibility layer's tool-result round trip (ADR-019; confirmed 2026-12-08, needs thought signatures echoed back, see docs/integrations/openai-compatible.md).
 - [ ] SLM choice by measurement under `BRAIN=slm` (ADR-019; M9).
 
+------------------------------------------------------------------------
+
+## ADR-021: Demo deployment on a single server with a password-protected HTTPS proxy
+
+**Status:** Proposed (2026-12-13)
+
+### Context
+
+The demo has to be reachable over the internet. Browser voice (ADR-017) needs HTTPS for the
+microphone and a TURN relay on an open UDP port, which managed web platforms generally do not
+offer. The application has no authentication of its own, and every call costs money at the
+speech and model providers. The target server is small, and building the image needs more
+memory than running it.
+
+### Decision
+
+- One virtual machine runs the same containers as development: the app, PostgreSQL and coturn,
+  plus Caddy (`docker-compose.prod.yml`). The monolith is unchanged (ADR-010).
+- The image is built on a developer machine and pulled from a private registry.
+- Caddy terminates HTTPS and requires a password on everything except `/healthz` and the
+  telephony webhooks, which the app verifies itself.
+- The database publishes no port and is on a network the TURN relay cannot reach. Only the
+  relay's listening port is published; relayed media reaches the app over the compose network.
+
+### Consequences
+
+**Positive** - The deployment matches what is tested locally. - No code change is needed. -
+The demo is not open to anyone who finds the link.
+
+**Negative** - One server: no redundancy or backups. - One shared password, not user accounts
+or roles. - The shared-password proxy is not the authentication a production system needs.
+

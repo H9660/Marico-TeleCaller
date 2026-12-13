@@ -1,0 +1,11 @@
+# HTTPS (the certificate is obtained and renewed automatically) and a password in front of the
+# app, which has no login of its own (ADR-021). Phone providers cannot send a password: their
+# webhooks and audio streams under /telephony/ are checked by the app (signature and token).
+{$DOMAIN} {
+	encode gzip
+	@private not path /telephony/* /healthz
+	basic_auth @private {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+	reverse_proxy app:8000
+}

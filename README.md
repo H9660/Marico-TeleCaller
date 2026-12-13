@@ -120,6 +120,11 @@ start; load the workbook from the host with step 3).
 `scripts/load_workbook.py --check-only` prints the report without touching the database.
 Reloading the workbook is idempotent and resets distributor stock to the snapshot.
 
+## Deploying
+
+[`docs/deployment.md`](docs/deployment.md): build the image here, pull it on a server, with HTTPS
+and a password in front (`docker-compose.prod.yml`, ADR-021).
+
 ## Rebuilding the image
 
 The Dockerfile installs the dependencies from `pyproject.toml` first and copies the source last,

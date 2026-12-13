@@ -1,0 +1,84 @@
+# The demo deployment on one server (docs/deployment.md, ADR-021). Nothing is built here: the
+# app image is built on a developer's machine and pulled from the registry.
+#   docker compose -f docker-compose.prod.yml up -d
+# All settings come from .env beside this file (never committed).
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: marico
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: marico
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # No published port, and on a network the voice relay cannot reach.
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marico -d marico"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    image: ${APP_IMAGE:-hussain9660/marico-app:latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      # These override .env: inside compose the database and the public address are fixed.
+      DATABASE_URL: postgresql+psycopg://marico:${POSTGRES_PASSWORD}@db:5432/marico
+      PUBLIC_BASE_URL: https://${DOMAIN:?set DOMAIN in .env}
+      VOICE_TURN_URL: turn:${SERVER_PUBLIC_IP:?set SERVER_PUBLIC_IP in .env}:3478
+      VOICE_TURN_USERNAME: ${VOICE_TURN_USERNAME:-marico}
+      VOICE_TURN_PASSWORD: ${VOICE_TURN_PASSWORD:?set VOICE_TURN_PASSWORD in .env}
+      VOICE_RELAY_ONLY: "true"
+    volumes:
+      - ./logs:/srv/logs
+    networks: [backend, media]
+
+  turn:
+    image: coturn/coturn:4.6
+    restart: unless-stopped
+    # The browser reaches the relay on the public address; the relayed audio goes to the app over
+    # the compose network, so no relay port range is published. Link-local addresses (the cloud
+    # provider's metadata service) and multicast are never relayed to.
+    command: >
+      -n --log-file=stdout --lt-cred-mech
+      --user=${VOICE_TURN_USERNAME:-marico}:${VOICE_TURN_PASSWORD}
+      --realm=marico --listening-port=3478 --min-port=49160 --max-port=49200
+      --no-tls --no-dtls --fingerprint --no-cli --no-multicast-peers
+      --denied-peer-ip=169.254.0.0-169.254.255.255
+    ports:
+      - "3478:3478/tcp"
+      - "3478:3478/udp"
+    networks: [media]
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      DOMAIN: ${DOMAIN}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?set BASIC_AUTH_USER in .env}
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?set BASIC_AUTH_HASH in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data  # certificates
+      - caddy_config:/config
+    networks: [media]
+
+networks:
+  backend:
+  media:
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
