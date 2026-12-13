@@ -109,6 +109,37 @@ class OrderRecord(BaseModel):
     delivery_date: date | None = None  # not captured yet (plan D-3)
 
 
+class ComplaintItem(BaseModel):
+    """One product in a complaint. `ordered_quantity` is the backend's; the other two are the
+    retailer's claim."""
+
+    model_config = ConfigDict(frozen=True)
+
+    sku_id: str
+    ordered_quantity: int | None = None
+    received_quantity: int | None = None
+    expected_quantity: int | None = None
+
+
+class ComplaintView(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    complaint_id: str
+    order_id: str | None
+    issue_type: str
+    items: list[ComplaintItem]
+    description: str
+    status: str
+    created_at: datetime
+
+
+class OrderSummary(OrderRecord):
+    """An order as the Orders page lists it: the record the distributor received, plus whether
+    the retailer has complained about it (ADR-022). The record itself never carries the status."""
+
+    complaint_status: str | None = None  # "DISPUTED" once a complaint is registered
+
+
 class SubmitResult(BaseModel):
     model_config = ConfigDict(frozen=True)
 

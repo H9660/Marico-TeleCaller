@@ -260,10 +260,15 @@ a conventional IVR.
     the actual escalation result.
 -   Human escalation shall be available as a controlled backend
     operation.
--   Anger that persists after a de-escalation attempt, abusive language,
-    or anger caused by a complaint shall lead the agent to offer a human
-    representative and, if the retailer accepts or the language is
-    abusive, to create an escalation (FR-19).
+-   For a complaint about an earlier order, the agent shall not hand the
+    call to a person at once. It shall look up the earlier order, ask the
+    retailer what was wrong (product, quantity received and expected),
+    register a complaint, mark the order as disputed without changing its
+    record, create a follow-up escalation, and continue the call (ADR-022).
+-   Anger that persists after a de-escalation attempt, repeated abusive
+    language, or anger caused by a complaint shall lead the agent to offer
+    a human representative and, if the retailer accepts or the abuse keeps
+    coming, to create an escalation (FR-19).
 
 ### FR-16 --- Call outcome and persistence
 
@@ -347,8 +352,11 @@ a conventional IVR.
         human representative. If anger persists after this attempt, or
         it stems from a complaint, the agent offers escalation.
     -   **`ABUSIVE`:** the agent stays polite, never mirrors the
-        language, and stops all sales activity. It offers a human
-        callback, records an escalation, and closes the call politely.
+        language and carries on with the call: a rude line may be banter or
+        meant for someone else. Before the call ends it offers a person once.
+        Only when the abuse keeps coming (three abusive turns) does it stop
+        all sales activity, record an escalation and close the call politely
+        (ADR-018 amendment).
 -   Sentiment shall never change committed order state. Lines already in
     the draft stay as they are unless the retailer changes them.
 -   An angry or sarcastic "yes" ("haan haan, jo karna hai karo") is not an

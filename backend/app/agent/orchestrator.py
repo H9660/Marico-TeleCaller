@@ -101,6 +101,9 @@ TECHNICAL_GOODBYES = {
     "Bengali": "দুঃখিত, প্রযুক্তিগত সমস্যা হচ্ছে। আমাদের একজন সহকর্মী শীঘ্রই আপনাকে ফোন করবেন। ধন্যবাদ।",
     "Odia": "କ୍ଷମା କରିବେ, ବୈଷୟିକ ଅସୁବିଧା ହେଉଛି। ଆମର ସହକର୍ମୀ ଶୀଘ୍ର ଆପଣଙ୍କୁ ଫୋନ କରିବେ। ଧନ୍ୟବାଦ।",
 }
+# Abuse closes the call only when it keeps happening: one rude line may be banter or meant for
+# someone else in the shop (ADR-018 amendment).
+ABUSIVE_TURNS_BEFORE_CLOSING = 3
 ESCALATE_AFTER_FALLBACKS = 3  # consecutive turns answered with the fallback, greeting included
 MODEL_RETRY_BACKOFF_S = 0.3  # one retry of a transient provider failure (429, 5xx)
 MAX_STEPS = 6
@@ -274,6 +277,7 @@ _ACTIONS = frozenset(
         "submit_order",
         "schedule_callback",
         "escalate_to_human",
+        "register_order_complaint",
         "set_do_not_call",
         "record_market_insight",
         "record_recommendation_response",
@@ -286,6 +290,8 @@ _ACTION_FIELDS = (
     "mode",
     "reason",
     "reason_code",
+    "issue_type",
+    "order_id",
     "category",
     "after",
 )
@@ -490,13 +496,17 @@ def _apply_effects(
         if offers_on_table:
             conv.upset_at_suggestion = True  # upset while a suggestion was on the table
         notes.append("selling_paused")
-    if tracker.state.level == Level.ABUSIVE and not conv.abuse_escalated and not conv.ended:
+    if (
+        conv.abusive_turns >= ABUSIVE_TURNS_BEFORE_CLOSING
+        and not conv.abuse_escalated
+        and not conv.ended
+    ):
         followups.create_escalation(
             session,
             clock,
             session_id=conv.session_id,
             reason_code="ABUSIVE_LANGUAGE",
-            summary="Retailer used abusive language. The call was closed politely.",
+            summary="Retailer kept using abusive language. The call was closed politely.",
         )
         conv.abuse_escalated = True
         notes.append("abuse_escalated")
@@ -691,6 +701,8 @@ def run_turn(
             for row in offered:  # a refused suggestion is recorded as declined
                 row.status = "DECLINED"
                 row.updated_at = clock.now()
+        if signals.abuse:
+            conv.abusive_turns += 1
         changes = tracker.observe_retailer_turn(signals, refused_skus=refused)
         for change in changes:
             _record_sentiment(session, clock, session_id, turn_no, change, _phase(phase_draft))
@@ -740,6 +752,7 @@ def run_turn(
         tracker.state, abuse_stopped=conv.abuse_escalated, identity=conv.identity
     )
     results: list[ToolResult] = []
+    abuse_counted = False  # the model's report of abuse counts once a turn
     reply_text: str | None = None
     model_s = 0.0
     fallback = False
@@ -757,6 +770,17 @@ def run_turn(
                 result = execute(ctx, call.name, call.arguments)
                 results.append(result)
                 _update_counters(result, counters)
+                # The model hears abuse the word list misses; a turn is counted once.
+                if (
+                    call.name == "report_sentiment"
+                    and result.ok
+                    and call.arguments.get("level") == "ABUSIVE"
+                    and signals is not None
+                    and not signals.abuse
+                    and not abuse_counted
+                ):
+                    conv.abusive_turns += 1
+                    abuse_counted = True
                 if (
                     call.name == "report_sentiment"
                     and result.ok

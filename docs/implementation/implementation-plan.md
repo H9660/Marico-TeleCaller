@@ -599,6 +599,11 @@ it, and no order line is written for a product whose box quantity is unresolved
 (`PACK_SIZE_UNKNOWN`, `units/stated.py`, `conversations.pending_packs`); the prompt now covers
 boxes and asks for confirmation once. ADR-007 amendment.
 
+**Amendment (2026-12-13, owner request):** abuse closes the call only after three abusive turns
+(`abusive_turns`; ADR-018 amendment), and a complaint about an earlier order is looked up, asked
+about and registered (`order_complaints`, `register_order_complaint`, ADR-022) instead of being
+handed to a person at once. 21 tools.
+
 ### M11 — Voice Gateway and browser WebRTC (L) — ADR-012/013, §5.1
 
 **Scope:**

@@ -105,3 +105,15 @@ def test_language_instructions_when_the_language_follows_the_model():
     assert "language of the retailer's last message" in text
     assert "[lang: <language>]" in text and "The call is in Hindi now" in text
     assert "Speak Hindi in this reply." in language_instructions(view, None)
+
+
+def test_the_agent_speaks_of_herself_in_the_feminine():
+    """The voice is female, so "bol raha hoon" sounded wrong (owner, 2026-12-13)."""
+    from app.agent.guardrails import SAFE_EMPTY, SAFE_NOT_PLACED
+    from app.agent.policy import POLICY_PROMPT
+
+    assert "use\nthe feminine form" in POLICY_PROMPT and "bol rahi hoon" in POLICY_PROMPT
+    spoken = f"{SAFE_NOT_PLACED} {SAFE_EMPTY}"
+    assert "sunati hoon" in spoken and "bhejungi" in spoken and "de paayi" in spoken
+    for masculine in ("sunata", "bhejunga", "paaya"):
+        assert masculine not in spoken

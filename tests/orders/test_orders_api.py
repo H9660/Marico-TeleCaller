@@ -5,9 +5,14 @@ submitted. Committed data; the committed fixture clears it afterwards.
 """
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
 
 from app.agent.llm import FakeLLM, Reply, ToolCall, ToolCalls
+from app.agent.models import Conversation
 from app.main import create_app
+from app.orders import service as orders
+from app.orders.schemas import ComplaintItem
 from tests.campaigns.conftest import at
 
 
@@ -143,3 +148,39 @@ def test_pending_submissions_are_retried_by_the_operator_endpoint(
         placed = client.get("/api/v1/orders").json()
         assert len(placed) == 1 and placed[0]["call_session_id"] == session_id
         assert client.post("/api/v1/orders/retry-pending").json() == {"results": {}}
+
+
+def test_a_disputed_order_is_marked_in_the_list_and_its_record_is_unchanged(
+    test_settings, db_engine, committed
+):
+    """Owner, 2026-12-13: the Orders page shows Disputed. The status is in the list only; the
+    record the distributor received stays as it was (ADR-022)."""
+
+    llm = _llm_for([("P001", 10), ("P001", 4)])
+    with TestClient(_app(test_settings, db_engine, llm)) as client:
+        disputed = _place(client, "R002", "P001", 10)
+        _place(client, "R002", "P001", 4)
+        before = client.get(f"/api/v1/orders/{disputed}").json()
+
+        with sessionmaker(bind=db_engine)() as session, session.begin():
+            call = session.scalar(
+                select(Conversation.session_id).where(Conversation.retailer_id == "R002").limit(1)
+            )
+            orders.register_complaint(
+                session,
+                client.app.state.clock,
+                retailer_id="R002",
+                call_session_id=call,
+                order_id=disputed,
+                issue_type="WRONG_QUANTITY",
+                items=[ComplaintItem(sku_id="P001", received_quantity=5, expected_quantity=10)],
+                description="Only 5 arrived.",
+            )
+
+        listed = {o["order_id"]: o for o in client.get("/api/v1/orders?retailer_id=R002").json()}
+        assert listed[disputed]["complaint_status"] == "DISPUTED"
+        others = [o for oid, o in listed.items() if oid != disputed]
+        assert others and all(o["complaint_status"] is None for o in others)
+        after = client.get(f"/api/v1/orders/{disputed}").json()
+        assert after == before  # the record is untouched, and it carries no status
+        assert "complaint_status" not in after

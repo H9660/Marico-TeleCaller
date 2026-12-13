@@ -97,9 +97,6 @@ async function solutionDeck() {
     { text: "Marico General Trade telecalling agent · working prototype", options: { breakLine: true } },
     { text: "Hussain Lohawala · Roll no. 2025201052", options: { bold: true, color: C.background1 } },
   ], { placeholder: "body" });
-  s.addText("Demo video · 8 min 20 s · demo.mp4", {
-    objectName: "Demo caption", x: 7.3, y: 3.85, w: 5.33, h: 0.35, fontSize: 12, color: C.accent5, isTextBox: true, margin: 0,
-  });
   const stats = [
     ["9", "voice orders, in Hindi, English, Gujarati and Bengali"],
     ["10", "Indian languages; the call switches on the same reply"],

@@ -14,6 +14,7 @@ class IdPrefix(StrEnum):
     ORDER_DRAFT = "DRAFT"
     CONFIRMATION = "CONF"
     ORDER = "ORD"
+    COMPLAINT = "CPL"
     CALLBACK = "CB"
     CALL_JOB = "JOB"
     TOOL_CALL = "TC"

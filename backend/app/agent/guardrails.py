@@ -10,11 +10,11 @@ import re
 from dataclasses import dataclass
 
 SAFE_NOT_PLACED = (
-    "Abhi order final nahi hua hai. Main poori list padh kar sunata hoon, "
-    "aur aapki haan ke baad hi order bhejunga."
+    "Abhi order final nahi hua hai. Main poori list padh kar sunati hoon, "
+    "aur aapki haan ke baad hi order bhejungi."
 )
 SAFE_EMPTY = (
-    "Maaf kijiye, main abhi theek se jawab nahi de paaya. Kya aap ek baar phir bata sakte hain?"
+    "Maaf kijiye, main abhi theek se jawab nahi de paayi. Kya aap ek baar phir bata sakte hain?"
 )
 
 _PLACED_CLAIM = re.compile(

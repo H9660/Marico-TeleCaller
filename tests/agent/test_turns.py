@@ -229,7 +229,7 @@ def test_retailer_id_proposed_by_the_model_is_rejected_and_changes_nothing(
 def test_tool_schemas_offer_no_retailer_or_distributor_field():
     """Plan M8 acceptance: retailer_id is absent from every schema the model sees."""
     specs = tool_specs()
-    assert len(specs) == 20  # api_design §13
+    assert len(specs) == 21  # api_design §13
     for spec in specs:
         properties = spec.parameters.get("properties", {})
         assert "retailer_id" not in properties and "distributor_id" not in properties, spec.name
@@ -348,8 +348,12 @@ def test_sentiment_never_changes_the_draft(db_session, clock, adapter, call):
 
 
 def test_abusive_language_escalates_and_stops_all_sales(db_session, clock, adapter, call):
-    """Plan M8 acceptance: ABUSIVE produces an ABUSIVE_LANGUAGE escalation."""
+    """Plan M8 acceptance, amended: abuse that keeps coming produces an ABUSIVE_LANGUAGE
+    escalation and stops sales."""
     _open(db_session, clock, adapter, call)
+    for _ in range(2):
+        _turn(db_session, clock, adapter, call, FakeLLM([reply("Ji.")]), "tum bewakoof ho")
+    assert db_session.scalar(select(Escalation).where(Escalation.session_id == call)) is None
     result = _turn(
         db_session,
         clock,
@@ -757,6 +761,7 @@ def test_retailer_context_names_products_and_includes_orders_placed_on_calls(
     placed = context["orders_placed_on_calls"]
     assert placed[0]["items"] == [
         {
+            "sku_id": "P001",
             "product_name": "Parachute Coconut Oil",
             "pack_size": "500 ml",
             "quantity": 10,
@@ -827,9 +832,9 @@ def test_no_suggestions_on_a_call_with_a_complaint(db_session, clock, adapter):
         FakeLLM(
             [
                 tool(
-                    "escalate_to_human",
-                    reason_code="PREVIOUS_ORDER_COMPLAINT",
-                    summary="Last delivery was short.",
+                    "register_order_complaint",
+                    issue_type="NOT_DELIVERED",
+                    description="Last delivery was short.",
                 ),
                 reply("Maaf kijiye, maine darj kar liya."),
             ]

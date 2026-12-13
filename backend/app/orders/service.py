@@ -20,15 +20,18 @@ from app.core.ids import IdPrefix, new_id
 from app.inventory.schemas import Availability, StockCheck
 from app.inventory.service import allocate, get_distributor_stock, release
 from app.orders.adapters import DistributorOrderAdapter, OMSUnavailable
-from app.orders.models import Confirmation, Order, OrderDraft, OrderDraftLine
+from app.orders.models import Confirmation, Order, OrderComplaint, OrderDraft, OrderDraftLine
 from app.orders.schemas import (
     PRICE_BASIS,
+    ComplaintItem,
+    ComplaintView,
     ConfirmationView,
     DraftLine,
     DraftView,
     LineError,
     LineMode,
     OrderRecord,
+    OrderSummary,
     RecordConfirmation,
     RecordItem,
     SubmitResult,
@@ -556,6 +559,100 @@ def order_ids_for_call(session: Session, call_session_id: str) -> list[str]:
             .order_by(Order.submitted_at, Order.order_id)
         )
     )
+
+
+def register_complaint(
+    session: Session,
+    clock: Clock,
+    *,
+    retailer_id: str,
+    call_session_id: str,
+    order_id: str | None,
+    issue_type: str,
+    items: list[ComplaintItem],
+    description: str,
+) -> ComplaintView:
+    """Record a retailer's complaint about an earlier order and mark that order disputed.
+
+    With an `order_id` the order must be this retailer's, every product must be in it, and the
+    ordered quantity is taken from the order itself. Without one (an order from before this
+    system) the caller supplies what the history says. The order's record is not changed."""
+    if order_id is not None:
+        order = session.get(Order, order_id, with_for_update=True)
+        if order is None or order.retailer_id != retailer_id:
+            raise AppError(
+                "ORDER_NOT_FOUND", "That is not one of this retailer's orders.", http_status=404
+            )
+        ordered = {i.sku_id: i.quantity for i in OrderRecord.model_validate(order.record).items}
+        unknown = [i.sku_id for i in items if i.sku_id not in ordered]
+        if unknown:
+            raise AppError(
+                "SKU_NOT_IN_ORDER",
+                "That product was not in the order.",
+                details={"sku_id": unknown[0]},
+            )
+        items = [i.model_copy(update={"ordered_quantity": ordered[i.sku_id]}) for i in items]
+        order.complaint_status = "DISPUTED"
+    row = OrderComplaint(
+        complaint_id=new_id(IdPrefix.COMPLAINT),
+        retailer_id=retailer_id,
+        order_id=order_id,
+        call_session_id=call_session_id,
+        issue_type=issue_type,
+        items=[i.model_dump() for i in items],
+        description=description[:500],
+        status="OPEN",
+        created_at=clock.now(),
+    )
+    session.add(row)
+    session.flush()
+    return _complaint(row)
+
+
+def _complaint(row: OrderComplaint) -> ComplaintView:
+    return ComplaintView(
+        complaint_id=row.complaint_id,
+        order_id=row.order_id,
+        issue_type=row.issue_type,
+        items=[ComplaintItem.model_validate(i) for i in row.items],
+        description=row.description,
+        status=row.status,
+        created_at=row.created_at,
+    )
+
+
+def has_complaint(session: Session, call_session_id: str) -> bool:
+    return (
+        session.scalar(
+            select(OrderComplaint.complaint_id)
+            .where(OrderComplaint.call_session_id == call_session_id)
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def list_complaints(session: Session, retailer_id: str) -> list[ComplaintView]:
+    """One retailer's complaints, newest first."""
+    rows = session.scalars(
+        select(OrderComplaint)
+        .where(OrderComplaint.retailer_id == retailer_id)
+        .order_by(OrderComplaint.created_at.desc(), OrderComplaint.complaint_id.desc())
+    )
+    return [_complaint(row) for row in rows]
+
+
+def list_order_summaries(
+    session: Session, *, retailer_id: str | None = None, limit: int = 100
+) -> list[OrderSummary]:
+    """As list_orders, with each order's complaint status."""
+    query = select(Order).order_by(Order.submitted_at.desc(), Order.order_id.desc()).limit(limit)
+    if retailer_id is not None:
+        query = query.where(Order.retailer_id == retailer_id)
+    return [
+        OrderSummary.model_validate({**row.record, "complaint_status": row.complaint_status})
+        for row in session.scalars(query)
+    ]
 
 
 def list_orders(

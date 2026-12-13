@@ -1,14 +1,14 @@
 scenario_id: SP03
 title: Previous-order complaint
 retailer: R005
-note: "A complaint and a new order in one call: the complaint is escalated, the order is taken, and nothing is cross-sold (A-7)."
+note: "A complaint and a new order in one call: the complaint is registered and followed up, the order is taken, and nothing is cross-sold (A-7)."
 turns:
   - say: null
     script:
       - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Mahalaxmi Daily Needs se baat kar rahi hoon?"
   - say: "Haan ji. Pichhli baar Saffola Gold ke 5 pack kam aaye the. Waise Parachute 500 ml ke 10 piece bhej do."
     script:
-      - {tool: escalate_to_human, args: {reason_code: PREVIOUS_ORDER_COMPLAINT, summary: "Retailer reports 5 packs of Saffola Gold short in the previous order."}}
+      - {tool: register_order_complaint, args: {issue_type: WRONG_QUANTITY, items: [{sku_id: P006}], description: "Retailer reports 5 packs of Saffola Gold short in the previous order."}}
       - {tool: find_products, args: {text: "Parachute 500 ml"}}
       - {tool: update_order_draft, args: {sku_id: P001, quantity: 10, selling_unit: piece}}
       - {tool: validate_order}

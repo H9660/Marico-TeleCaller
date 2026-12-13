@@ -240,7 +240,7 @@ function row(o) {
     `<span class="when">${esc(when(o.submitted_at))}</span>` +
     `<span class="items-summary"><b>${o.items.length} item${o.items.length === 1 ? "" : "s"}, ${units} units</b> · ${names}</span>` +
     `<span class="value">${rupees(o.order_value_inr)}</span>` +
-    `<span class="status"><span class="pill success">${tinted("pill-check-success", 14)}Submitted</span></span></div>` +
+    `<span class="status"><span class="pill success">${tinted("pill-check-success", 14)}Submitted</span>${o.complaint_status === "DISPUTED" ? ` <span class="pill danger">${tinted("pill-alert-danger", 14)}Disputed</span>` : ""}</span></div>` +
     `<div class="detail" id="detail-${esc(o.order_id)}"${isOpen ? "" : " hidden"}>${isOpen ? detail(o, r) : ""}</div></div>`;
 }
 

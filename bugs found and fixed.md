@@ -190,3 +190,14 @@ the retailer had to confirm twice.
 themselves, and it will not write an order line for a product whose box quantity is still
 open. The agent is told never to state or suggest a pack size, to ask once in neutral words,
 and to ask for confirmation only once, as the end of the read-back.
+
+### One swear word ended the call, and a complaint went straight to a person
+
+**Found:** Sun, 13 Dec 2026
+
+A single rude line closed the call, although it could be a joke or meant for someone else in the
+shop. A complaint about an earlier order was handed to a person without asking what was wrong.
+
+**Fix:** the call now carries on after a rude line and the agent offers a person later; only
+repeated abuse (three turns) ends it. For a complaint the agent looks up the order, asks what
+was wrong, registers the complaint and marks that order as disputed, then continues the call.

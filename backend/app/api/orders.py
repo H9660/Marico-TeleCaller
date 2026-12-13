@@ -7,21 +7,22 @@ shows exactly what was submitted: products, quantities, prices and the confirmat
 from fastapi import APIRouter, FastAPI, Query, Request
 
 from app.orders import service as orders
-from app.orders.schemas import OrderRecord
+from app.orders.schemas import OrderRecord, OrderSummary
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 MAX_ORDERS = 500
 
 
-@router.get("", response_model=list[OrderRecord])
+@router.get("", response_model=list[OrderSummary])
 def list_orders(
     request: Request,
     retailer_id: str | None = Query(default=None, pattern=r"^R\d{3}$"),
     limit: int = Query(default=200, ge=1, le=MAX_ORDERS),
-) -> list[OrderRecord]:
-    """Newest first; optionally one retailer's (workbook ID, e.g. R002)."""
+) -> list[OrderSummary]:
+    """Newest first; optionally one retailer's (workbook ID, e.g. R002). Each order carries its
+    complaint status; the record inside is the one the distributor received."""
     with request.app.state.session_factory() as session:
-        return orders.list_orders(session, retailer_id=retailer_id, limit=limit)
+        return orders.list_order_summaries(session, retailer_id=retailer_id, limit=limit)
 
 
 @router.get("/{order_id}", response_model=OrderRecord)

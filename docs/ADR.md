@@ -913,6 +913,21 @@ call on every turn would add latency to the voice path (NFR-49).
 - Thresholds (N calm turns, the interruption rate) need calibrating
   against real calls.
 
+**Amendment (2026-12-13, owner request): one rude line does not end the call.** Decision 3 closed
+the call on the first abusive turn. The word list cannot tell abuse from banter, or from words
+said to someone else in the shop, so a good call could be cut short. Now:
+
+-   On an `ABUSIVE` turn the call continues. Selling stays paused (as for `IRRITATED` and above),
+    the order can still be built, confirmed and submitted, and the agent offers a person once.
+    The backend refuses to end or hand over the call on that turn unless the retailer asked for
+    a person (`CALL_CONTINUES`).
+-   Abusive turns are counted per call (`conversations.abusive_turns`; a turn counts once,
+    whether the word list or the model reports it). On the third, the earlier behaviour applies:
+    sales stop, an `ABUSIVE_LANGUAGE` escalation is created and the call is closed politely.
+
+The threshold (three) is a starting value to be tuned on real calls. EX03 now uses three turns;
+its pass criteria are unchanged.
+
 ------------------------------------------------------------------------
 
 ## ADR-019: Provider-agnostic model interface, with a whole-pipeline switch between API models and small models
@@ -1114,4 +1129,38 @@ The demo is not open to anyone who finds the link.
 
 **Negative** - One server: no redundancy or backups. - One shared password, not user accounts
 or roles. - The shared-password proxy is not the authentication a production system needs.
+
+------------------------------------------------------------------------
+
+## ADR-022: Record a complaint against an earlier order without changing its record
+
+**Status:** Accepted (2026-12-13)
+
+### Context
+
+A complaint about an earlier order was escalated to a person at once, with only a free-text
+summary. The owner wants the agent to look the order up, ask what was wrong and register it.
+`orders.record` is the structured order the retailer confirmed and the distributor received
+(ADR-005, ADR-016). Writing a claimed correction into it would destroy that evidence.
+
+### Decision
+
+-   A complaint is its own row, `order_complaints`, owned by the orders module: the order (none
+    for an order from the purchase history), issue type, per product the ordered quantity (from
+    the backend) and the received and expected quantities (the retailer's claim), a neutral
+    description and a status (`OPEN`).
+-   The earlier order gets `complaint_status = DISPUTED`. Its `record`, value and stock are not
+    changed; no replacement or refund is created. A person resolves it: registering a complaint
+    also creates a `PREVIOUS_ORDER_COMPLAINT` escalation.
+-   The tool `register_order_complaint` needs a confirmed identity, accepts only the retailer's
+    own orders and products in them, and the call goes on afterwards. The model cannot escalate
+    a complaint that is not registered (`REGISTER_COMPLAINT_FIRST`).
+
+### Consequences
+
+**Positive** - What was ordered stays provable. - A person gets structured facts instead of a
+sentence. - The retailer can still order on the same call.
+
+**Negative** - Resolving complaints (closing them, credit notes, replacements) is not built.
+- The retailer's claim is recorded as said; nothing verifies it against delivery data.
 

@@ -912,6 +912,7 @@ Expose a small, bounded tool set to the agent, backed by the APIs above:
   `record_order_confirmation`        Confirm a specific draft version
   `submit_order`                     Submit confirmed order
   `schedule_callback`                Create callback
+  `register_order_complaint`         Record a complaint about an earlier order, mark it disputed, create a follow-up escalation (ADR-022)
   `escalate_to_human`                Create escalation
   `set_do_not_call`                  Record do-not-call request (CS16)
   `record_market_insight`            Capture a non-order market signal (CS19)

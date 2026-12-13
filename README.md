@@ -10,6 +10,7 @@ truth (identity, inventory, orders, confirmation) lives in backend modules; the 
 interprets and talks (ADR-001).
 
 - Requirements, architecture, API design, ADRs: [`docs/`](docs/)
+- Diagrams (draw.io): [`docs/architecture.drawio`](docs/architecture.drawio), [`docs/database_schema.drawio`](docs/database_schema.drawio)
 - Delivery plan and status: [`docs/implementation/implementation-plan.md`](docs/implementation/implementation-plan.md)
 - Synthetic data (ground truth): [`docs/Marico_Synthetic_Data.xlsx`](docs/Marico_Synthetic_Data.xlsx)
 

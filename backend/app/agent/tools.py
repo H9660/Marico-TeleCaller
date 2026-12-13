@@ -38,7 +38,7 @@ from app.language import service as language
 from app.language.codes import LANGUAGE_CODES
 from app.orders import service as orders
 from app.orders.adapters import DistributorOrderAdapter
-from app.orders.schemas import LineMode
+from app.orders.schemas import ComplaintItem, LineMode
 from app.recommendations import service as recommendations
 from app.retailers import service as retailers
 from app.units import service as units
@@ -58,7 +58,9 @@ PAUSE_BLOCKED_TOOLS = frozenset({"get_recommendations"})  # refused whenever IRR
 STOP_BLOCKED_TOOLS = SALES_TOOLS  # refused once ABUSIVE: all sales activity stops
 # Tools that reveal the retailer's history (directly, or through suggestions based on it).
 # They need a confirmed identity; after a denial, sales tools are refused too (plan A-5).
-HISTORY_TOOLS = frozenset({"get_retailer_context", "get_recommendations"})
+HISTORY_TOOLS = frozenset(
+    {"get_retailer_context", "get_recommendations", "register_order_complaint"}
+)
 
 
 class _Strict(BaseModel):
@@ -151,6 +153,22 @@ class EscalateToHumanArgs(_Strict):
         "TOOL_FAILURE",
     ]
     summary: str = Field(min_length=1, max_length=1000)
+
+
+class ReportedItem(_Strict):
+    sku_id: str = Field(min_length=1, max_length=16)
+    received_quantity: int | None = Field(default=None, ge=0, le=100000)  # what arrived
+    expected_quantity: int | None = Field(default=None, ge=0, le=100000)  # what should have
+
+
+class RegisterOrderComplaintArgs(_Strict):
+    # From get_retailer_context's orders_placed_on_calls; None for an order in the history.
+    order_id: str | None = Field(default=None, max_length=32)
+    issue_type: Literal[
+        "WRONG_QUANTITY", "WRONG_ITEM", "DAMAGED", "NOT_DELIVERED", "PRICE", "OTHER"
+    ]
+    items: list[ReportedItem] = Field(default_factory=list, max_length=20)
+    description: str = Field(min_length=1, max_length=500)  # what the retailer says, neutrally
 
 
 class SetDoNotCallArgs(_Strict):
@@ -286,6 +304,7 @@ def _get_retailer_context(ctx: ToolContext, args: GetRetailerContextArgs) -> dic
             "submitted_on": order.submitted_at.date().isoformat(),
             "items": [
                 {
+                    "sku_id": item.sku_id,
                     "product_name": item.product_name,
                     "pack_size": item.pack_size,
                     "quantity": item.quantity,
@@ -627,7 +646,57 @@ def _schedule_callback(ctx: ToolContext, args: ScheduleCallbackArgs) -> dict:
     return _json(view)
 
 
+def _register_order_complaint(ctx: ToolContext, args: RegisterOrderComplaintArgs) -> dict:
+    """The complaint is recorded and a person follows up; the call goes on (ADR-022)."""
+    skus = {item.sku_id for item in args.items}
+    unknown = skus - set(catalogue.get_products(ctx.session, skus))
+    if unknown:
+        raise AppError("UNKNOWN_SKU", "That product is not in the catalogue.")
+    history = retailers.get_last_order_quantities(ctx.session, ctx.retailer_id)
+    complaint = orders.register_complaint(
+        ctx.session,
+        ctx.clock,
+        retailer_id=ctx.retailer_id,
+        call_session_id=ctx.session_id,
+        order_id=args.order_id,
+        issue_type=args.issue_type,
+        items=[
+            ComplaintItem(
+                sku_id=item.sku_id,
+                ordered_quantity=history.get(item.sku_id),
+                received_quantity=item.received_quantity,
+                expected_quantity=item.expected_quantity,
+            )
+            for item in args.items
+        ],
+        description=args.description,
+    )
+    followups.create_escalation(
+        ctx.session,
+        ctx.clock,
+        session_id=ctx.session_id,
+        reason_code="PREVIOUS_ORDER_COMPLAINT",
+        summary=f"Complaint {complaint.complaint_id} ({complaint.issue_type}): "
+        f"{complaint.description}"[:1000],
+    )
+    data = _json(complaint)
+    data["next"] = (
+        "Tell the retailer the complaint is noted and a person will follow up. Do not promise "
+        "a refund, replacement or date. Then carry on with the call."
+    )
+    return data
+
+
 def _escalate_to_human(ctx: ToolContext, args: EscalateToHumanArgs) -> dict:
+    if args.reason_code == "PREVIOUS_ORDER_COMPLAINT" and not orders.has_complaint(
+        ctx.session, ctx.session_id
+    ):
+        raise AppError(
+            "REGISTER_COMPLAINT_FIRST",
+            "Look up the earlier order, ask what was wrong, then call register_order_complaint.",
+        )
+    if args.reason_code == "ABUSIVE_LANGUAGE" and not ctx.conversation.abuse_escalated:
+        raise AppError("CALL_CONTINUES", "Carry on with the call; do not hand it over for this.")
     view = followups.create_escalation(
         ctx.session,
         ctx.clock,
@@ -654,6 +723,14 @@ def _record_market_insight(ctx: ToolContext, args: RecordMarketInsightArgs) -> d
 
 
 def _end_call(ctx: ToolContext, args: EndCallArgs) -> dict:
+    # A rude turn never ends the call by itself (ADR-018 amendment).
+    if (
+        ctx.signals is not None
+        and ctx.signals.abuse
+        and not ctx.conversation.abuse_escalated
+        and not followups.has_escalation(ctx.session, ctx.session_id, "HUMAN_REQUESTED")
+    ):
+        raise AppError("CALL_CONTINUES", "Do not end the call for this; carry on politely.")
     outcome = CallOutcome(args.outcome)
     if outcome not in AGENT_OUTCOMES:
         raise AppError("INVALID_OUTCOME", "That outcome cannot be recorded.", http_status=422)
@@ -688,7 +765,7 @@ def _report_sentiment(ctx: ToolContext, args: ReportSentimentArgs) -> dict:
         "selling_paused": ctx.tracker.state.selling_paused,
         "apology_due": ctx.tracker.apology_due(),
         "options_due": ctx.tracker.options_due(),
-        "escalation_recommended": change.current == Level.ABUSIVE,
+        "call_continues": change.current == Level.ABUSIVE and not ctx.conversation.abuse_escalated,
     }
 
 
@@ -793,6 +870,13 @@ _tool(
     _schedule_callback,
 )
 _tool(
+    "register_order_complaint",
+    "Record a complaint about an earlier order, after looking the order up with "
+    "get_retailer_context and asking the retailer what was wrong. A person follows up.",
+    RegisterOrderComplaintArgs,
+    _register_order_complaint,
+)
+_tool(
     "escalate_to_human",
     "Hand the call to a person, with a neutral summary.",
     EscalateToHumanArgs,
@@ -825,7 +909,7 @@ _tool(
     _report_sentiment,
 )
 
-assert len(TOOLS) == 20, "api_design §13 defines exactly 20 tools"
+assert len(TOOLS) == 21, "api_design §13 defines exactly 21 tools"
 
 
 def tool_specs() -> list[ToolSpec]:
@@ -866,7 +950,7 @@ def _dispatch(ctx: ToolContext, name: str, raw_arguments: dict[str, Any]):
         return False, "IDENTITY_DENIED", {}, None, False
     if ctx.conversation.identity != "CONFIRMED" and name in HISTORY_TOOLS:
         return False, "IDENTITY_NOT_CONFIRMED", {}, None, False
-    if ctx.tracker.state.level == Level.ABUSIVE and name in STOP_BLOCKED_TOOLS:
+    if ctx.conversation.abuse_escalated and name in STOP_BLOCKED_TOOLS:
         return False, "SELLING_STOPPED", {}, None, False
     if ctx.tracker.state.selling_paused and name in PAUSE_BLOCKED_TOOLS:
         return False, "SELLING_PAUSED", {}, None, False

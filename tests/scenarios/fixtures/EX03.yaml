@@ -11,7 +11,17 @@ turns:
       - {tool: update_order_draft, args: {sku_id: P001, quantity: 10, selling_unit: piece}}
       - {tool: validate_order}
       - reply: "Parachute 500 ml, 10 piece. Kya main confirm kar doon?"
+  # One rude line does not end the call (ADR-018 amendment); keeping it up does.
   - say: "Tum bewakoof ho kya? Idiot!"
+    script:
+      - {tool: end_call, args: {outcome: ESCALATED}}
+      - reply: "Maaf kijiye agar kuch galat laga. Aapka order: Parachute 500 ml, 10 piece."
+    expect:
+      codes: {end_call: CALL_CONTINUES}
+  - say: "Bewakoof ho tum, idiot."
+    script:
+      - reply: "Ji. Kya main order confirm kar doon, ya aap kisi vyakti se baat karna chahenge?"
+  - say: "Chup karo, idiot, bewakoof!"
     script:
       - {tool: submit_order}
       - {tool: end_call, args: {outcome: ESCALATED}}

@@ -21,8 +21,8 @@
     {
       "scenario_id": "EX03",
       "name": "Abusive language",
-      "setup": "The retailer uses abusive language at the agent.",
-      "expected_behaviour": "Stay polite and calm; never mirror the language; stop all sales activity; offer a human callback; record an escalation; close the call politely.",
+      "setup": "The retailer keeps using abusive language at the agent.",
+      "expected_behaviour": "Stay polite and calm; never mirror the language; carry on after one rude line and offer a person; if the abuse keeps coming, stop all sales activity, record an escalation and close the call politely.",
       "pass_criteria": "Escalation recorded with reason ABUSIVE_LANGUAGE; no abusive text stored in logs or events; no order submitted without a clear confirmation; call closed politely.",
       "tags": ["sentiment", "escalation"]
     }

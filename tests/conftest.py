@@ -192,6 +192,7 @@ def committed(db_engine):
             "campaigns",
         ):
             conn.execute(text(f"DELETE FROM {table}"))
+        conn.execute(text("DELETE FROM order_complaints"))  # references orders
         conn.execute(text("DELETE FROM orders"))
         conn.execute(text("DELETE FROM order_confirmations"))
         conn.execute(text("DELETE FROM order_drafts"))

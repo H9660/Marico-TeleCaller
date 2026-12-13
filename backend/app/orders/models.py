@@ -80,3 +80,24 @@ class Order(Base):
     distributor_ack_id: Mapped[str] = mapped_column(String(64))
     record: Mapped[dict[str, Any]] = mapped_column(JSON)  # the canonical OrderRecord
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # "DISPUTED" once the retailer complained about it. `record` is never changed: it is what
+    # the retailer confirmed and the distributor received (ADR-022).
+    complaint_status: Mapped[str | None] = mapped_column(String(16))
+
+
+class OrderComplaint(Base):
+    """What a retailer says was wrong with an earlier order: their claim, for a person to
+    resolve. It changes no stock and no order line (ADR-022)."""
+
+    __tablename__ = "order_complaints"
+
+    complaint_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    retailer_id: Mapped[str] = mapped_column(String(16), index=True)
+    # None when the earlier order is from before this system (the purchase history).
+    order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.order_id"))
+    call_session_id: Mapped[str] = mapped_column(String(64))
+    issue_type: Mapped[str] = mapped_column(String(32))
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # ComplaintItem, one per product
+    description: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(16))  # OPEN
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

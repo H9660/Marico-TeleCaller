@@ -31,6 +31,9 @@ class Conversation(Base):
     # JSON: SKU -> the box quantity the retailer asked for whose pieces per box are not yet
     # known. While a SKU is here no order line can be written for it (ADR-007 amendment).
     pending_packs: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    # Turns in which the retailer was abusive. The call is closed only when this keeps
+    # happening (ADR-018 amendment): one rude line may be banter or meant for someone else.
+    abusive_turns: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     upset_at_suggestion: Mapped[bool] = mapped_column(Boolean, default=False)
     abuse_escalated: Mapped[bool] = mapped_column(Boolean, default=False)
     draft_id: Mapped[str | None] = mapped_column(String(32))

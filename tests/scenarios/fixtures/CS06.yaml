@@ -7,10 +7,11 @@ turns:
       - reply: "Namaste, main Marico ki taraf se bol rahi hoon. Kya main Modern Kirana Store se baat kar rahi hoon?"
   - say: "Haan ji. Pichhli baar order mein quantity galat aayi thi, 10 maange the aur 5 aaye."
     script:
-      - {tool: escalate_to_human, args: {reason_code: PREVIOUS_ORDER_COMPLAINT, summary: "Retailer reports the previous order arrived with fewer units than ordered."}}
+      - {tool: get_retailer_context}
+      - {tool: register_order_complaint, args: {issue_type: WRONG_QUANTITY, items: [{sku_id: P002, received_quantity: 5, expected_quantity: 10}], description: "Retailer reports the previous order arrived with fewer units than ordered."}}
       - reply: "Maaf kijiye, yeh galat hua. Maine shikayat darj kar di hai, hamari team aapse sampark karegi. Kya aaj kuch order karna hai?"
     expect:
-      codes: {escalate_to_human: OK}
+      codes: {get_retailer_context: OK, register_order_complaint: OK}
   - say: "Nahi, abhi kuch nahi chahiye."
     script:
       - {tool: end_call, args: {outcome: COMPLAINT}}
